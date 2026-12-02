@@ -1,4 +1,3 @@
-
 package com.lostnfound.api.user
 
 import org.springframework.jdbc.core.JdbcTemplate
@@ -29,6 +28,7 @@ class UserRepository(
             authUserId
         )
     }
+
     fun findByUsername(username: String): User? {
         val sql = """
             SELECT id, username, email, display_name, auth_user_id
@@ -45,12 +45,27 @@ class UserRepository(
                 authUserId = UUID.fromString(rs.getString("auth_user_id"))
             )
         }, username)
+
         return users.firstOrNull()
-
-
     }
 
+    fun findByAuthUserId(authUserId: UUID): User? {
+        val sql = """
+            SELECT id, username, email, display_name, auth_user_id
+            FROM public.users
+            WHERE auth_user_id = ?
+        """.trimIndent()
 
+        val users = jdbcTemplate.query(sql, { rs, _ ->
+            User(
+                id = rs.getLong("id"),
+                username = rs.getString("username"),
+                email = rs.getString("email"),
+                displayName = rs.getString("display_name"),
+                authUserId = UUID.fromString(rs.getString("auth_user_id"))
+            )
+        }, authUserId)
 
-
+        return users.firstOrNull()
+    }
 }
