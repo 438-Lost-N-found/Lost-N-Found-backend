@@ -32,6 +32,21 @@ Keep credentials in environment variables or a local secret manager, and never c
 
 Existing Windows environment variables with the same names take precedence over values in `.env`. Remove any stale `SUPABASE_JDBC_URL`, `SUPABASE_DB_USERNAME`, and `SUPABASE_DB_PASSWORD` variables from Windows and open a fresh terminal if the app still appears to use old values.
 
+### Local Compose startup
+
+For a local PostgreSQL database initialized with both schema migrations, copy `.env.example` to `.env`, choose a local database password, and set `SUPABASE_URL` and `SUPABASE_ANON_KEY` to your Supabase project values. Keep real credentials only in your ignored local `.env`; do not commit it.
+
+Start the database and API from the repository root:
+
+```powershell
+Copy-Item .env.example .env
+# Edit .env and replace the placeholders.
+docker compose up --build -d
+docker compose ps
+Invoke-RestMethod http://localhost:8080/actuator/health
+```
+
+The health endpoint should return `{"status":"UP"}` once the API is ready. PostgreSQL runs the numbered migrations in order when its data directory is first initialized; changing migration mounts does not rerun them on an already-initialized database. Do not use `docker compose down -v` if you need to preserve local database data.
 
 Hibernate schema generation and SQL initialization are disabled so application startup does not create, update, or otherwise alter the existing tables.
 
