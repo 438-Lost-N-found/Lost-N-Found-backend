@@ -1,3 +1,4 @@
+
 package com.lostnfound.api.config
 
 import org.springframework.context.annotation.Bean
@@ -8,6 +9,7 @@ import org.springframework.security.web.SecurityFilterChain
 import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.CorsConfigurationSource
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource
+
 
 @Configuration
 class SecurityConfig {
@@ -21,16 +23,22 @@ class SecurityConfig {
                 it.requestMatchers(
                     "/",
                     "/reset-password.html",
-                    "/actuator/health"
+                    "/actuator/health",
+                    "/error"
                 ).permitAll()
 
                 it.requestMatchers(
                     HttpMethod.POST,
                     "/api/auth/register",
-                    "/api/auth/login"
+                    "/api/auth/login",
+                    "/api/auth/google"
+
                 ).permitAll()
 
                 it.anyRequest().authenticated()
+            }
+            .oauth2ResourceServer {
+                it.jwt { }
             }
 
         return http.build()

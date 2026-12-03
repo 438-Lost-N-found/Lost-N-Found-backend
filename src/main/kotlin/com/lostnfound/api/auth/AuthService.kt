@@ -13,23 +13,17 @@ class AuthService(
     fun register(
         username: String,
         email: String,
-        password: String
+        password: String)
 
-    ): User {
-
+    : User {
         val cleanUsername = username.trim()
         val cleanEmail = email.trim()
 
         if (userRepository.findByUsername(cleanUsername) != null) {
             throw IllegalArgumentException("Username is already taken.")
         }
-        val response = supabaseAuthClient.register(
-            cleanUsername,
-            cleanEmail,
-            password
 
-        )
-
+        val response = supabaseAuthClient.register(cleanUsername, cleanEmail, password)
         val authUser = response["user"] as? Map<*, *> ?: throw IllegalStateException("Supabase did not return user information")
         val authUserId = authUser["id"] as? String ?: throw IllegalStateException("Supabase did not return a user ID")
 
@@ -40,8 +34,7 @@ class AuthService(
             authUserId = UUID.fromString(authUserId)
         )
 
-        return userRepository.findByUsername(cleanUsername)
-            ?: throw IllegalStateException("User was not found after registration.")
+        return userRepository.findByUsername(cleanUsername) ?: throw IllegalStateException("User was not found after registration.")
 
 
 
@@ -49,13 +42,50 @@ class AuthService(
 
     fun login(username: String, password: String): Map<String, Any> {
         val cleanUsername = username.trim()
-        val user = userRepository.findByUsername(cleanUsername)
+        val user = userRepository.findByUsername(cleanUsername) ?: throw IllegalArgumentException("Invalid username or password")
 
-            ?: throw IllegalArgumentException("Invalid username or password")
+        return supabaseAuthClient.login(user.email, password)
+    }
 
-        return supabaseAuthClient.login(
-            user.email,
-            password
+    fun googleLogin(accessToken: String): User {
+        val authUser =supabaseAuthClient.getUser(accessToken)
+        println("Supabase Google user: $authUser")
+
+        val authUserId = UUID.fromString(authUser["id"] as? String ?: throw IllegalStateException("Supabase did not return a user ID"))
+        val email = authUser["email"] as? String  ?: throw IllegalStateException("Supabase did not return a email")
+        val userExist = userRepository.findByAuthUserId(authUserId)
+
+        if(userExist != null) {
+            return userExist
+
+        }
+        val emailUser = userRepository.findByEmail(email)
+        if(emailUser != null) {
+            val emailVerified = authUser["email_confirmed_at"] != null
+
+            if(!emailVerified) {
+                throw IllegalArgumentException("Google email has not been verified.")
+
+            }
+            userRepository.linkAuthUserId(email, authUserId)
+            return userRepository.findByAuthUserId(authUserId) ?: throw IllegalStateException("Could not link Google account.")
+        }
+
+
+
+        val username = email.substringBefore('@')
+        val displayName = authUser["user_metadata"]
+            ?.let { it as? Map<*, *> }
+            ?.get("full_name") as? String ?: username
+
+        userRepository.createUser(
+            username = username,
+            email = email,
+            displayName = displayName,
+            authUserId = authUserId,
+            OAuthSignIn = "google"
         )
+
+        return userRepository.findByAuthUserId(authUserId) ?: throw IllegalStateException("user was not found after signing with google OAuth")
     }
 }

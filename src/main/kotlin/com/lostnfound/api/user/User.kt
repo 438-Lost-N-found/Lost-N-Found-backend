@@ -7,5 +7,5 @@ data class User(
     val username: String,
     val email: String,
     val displayName: String,
-    val authUserId: UUID
+    val authUserId: UUID?
 )
