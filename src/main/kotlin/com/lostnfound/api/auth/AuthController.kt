@@ -15,7 +15,6 @@ data class RegisterRequest(
 data class LoginRequest(
     val username: String,
     val password: String
-
 )
 
 @RestController
@@ -32,5 +31,16 @@ class AuthController(private val authService: AuthService) {
     @PostMapping("/login")
     fun login(@RequestBody request: LoginRequest): Map<String, Any> {
         return authService.login(username = request.username, password = request.password)
+    }
+
+    @PostMapping("/google")
+    fun googleLogin(@RequestHeader("Authorization")authorization: String): User {
+        if(!authorization.startsWith("Bearer ") ) {
+            throw IllegalArgumentException("Missing or invalid access token")
+
+        }
+
+        val accessToken = authorization.removePrefix("Bearer ").trim()
+        return authService.googleLogin(accessToken)
     }
 }
