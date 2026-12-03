@@ -7,31 +7,34 @@ import org.springframework.http.HttpMethod
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.web.cors.CorsConfiguration
+import org.springframework.web.cors.CorsConfigurationSource
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource
+
 
 @Configuration
 class SecurityConfig {
 
     @Bean
-    fun securityFilterChain(http: HttpSecurity): SecurityFilterChain{
-        http.cors {
-            it.configurationSource(
-                UrlBasedCorsConfigurationSource().apply{
-                    registerCorsConfiguration("/**", CorsConfiguration().apply {
-                        allowedOrigins = listOf("http://localhost:8081")
-                        allowedMethods = listOf("GET", "POST", "OPTIONS")
-                        allowedHeaders = listOf("*")
-
-
-                    })
-                }
-            )
-        }
-
+    fun securityFilterChain(http: HttpSecurity): SecurityFilterChain {
+        http
+            .cors { it.configurationSource(corsConfigurationSource()) }
             .csrf { it.disable() }
             .authorizeHttpRequests {
-                it.requestMatchers("/", "/reset-password.html", "/actuator/health", "/error").permitAll()
-                it.requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/google").permitAll()
+                it.requestMatchers(
+                    "/",
+                    "/reset-password.html",
+                    "/actuator/health",
+                    "/error"
+                ).permitAll()
+
+                it.requestMatchers(
+                    HttpMethod.POST,
+                    "/api/auth/register",
+                    "/api/auth/login",
+                    "/api/auth/google"
+
+                ).permitAll()
+
                 it.anyRequest().authenticated()
             }
             .oauth2ResourceServer {
@@ -39,5 +42,37 @@ class SecurityConfig {
             }
 
         return http.build()
+    }
+
+    @Bean
+    fun corsConfigurationSource(): CorsConfigurationSource {
+        val configuration = CorsConfiguration()
+
+        configuration.allowedOrigins = listOf(
+            "http://localhost:8081"
+        )
+
+        configuration.allowedMethods = listOf(
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "OPTIONS"
+        )
+
+        configuration.allowedHeaders = listOf(
+            "Content-Type",
+            "Authorization",
+            "Accept"
+        )
+
+        configuration.allowCredentials = false
+        configuration.maxAge = 3600L
+
+        val source = UrlBasedCorsConfigurationSource()
+        source.registerCorsConfiguration("/**", configuration)
+
+        return source
     }
 }
