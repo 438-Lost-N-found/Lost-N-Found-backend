@@ -27,11 +27,6 @@ class SecurityConfig {
                     "/error"
                 ).permitAll()
 
-                it.requestMatchers(
-                    HttpMethod.GET,
-                    "/api/v1/items"
-                ).permitAll()
-
 
                 it.requestMatchers(
                     HttpMethod.POST,

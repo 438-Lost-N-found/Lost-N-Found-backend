@@ -72,10 +72,20 @@ class CorsConfigurationTest {
     }
 
     @Test
-    void protectedListingsStillRequireAuthentication() throws Exception {
-        mockMvc().perform(get("/api/v1/items")
-                        .header("Origin", "http://localhost:8081"))
-                .andExpect(status().isOk());
+    void listingsRequireAuthenticationWithoutToken() throws Exception {
+        mockMvc().perform(get("/api/v1/items").header("Origin", "http://localhost:8081")).andExpect(result -> {
+                    int status = result.getResponse().getStatus();
 
+                    org.junit.jupiter.api.Assertions.assertTrue(status == 401 || status == 403, "Listings must needs authentication");
+                });
+    }
+
+    @Test
+    void creatingListingsRequiresAuthentication() throws Exception {
+        mockMvc().perform(post("/api/v1/items").header("Origin", "http://localhost:8081")).andExpect(result -> {
+                    int status= result.getResponse().getStatus();
+
+                    org.junit.jupiter.api.Assertions.assertTrue(status == 401 || status == 403, "Creating listings needs authentication");
+                });
     }
 }
