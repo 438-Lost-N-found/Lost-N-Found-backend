@@ -27,6 +27,7 @@ class SecurityConfig {
                     "/error"
                 ).permitAll()
 
+
                 it.requestMatchers(
                     HttpMethod.POST,
                     "/api/auth/register",
