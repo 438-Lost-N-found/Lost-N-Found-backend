@@ -28,6 +28,12 @@ class SecurityConfig {
                 ).permitAll()
 
                 it.requestMatchers(
+                    HttpMethod.GET,
+                    "/api/v1/items"
+                ).permitAll()
+
+
+                it.requestMatchers(
                     HttpMethod.POST,
                     "/api/auth/register",
                     "/api/auth/login",
