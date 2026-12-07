@@ -5,6 +5,7 @@ import com.lostnfound.api.user.UserRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import org.springframework.web.server.ResponseStatusException
 import org.mockito.Mockito.`when`
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
@@ -220,4 +221,90 @@ class AuthServiceTest {
         }
     }
 
+    @Test
+    fun `GitHub profile creation stores the authenticated Supabase identity`() {
+        val authUserId = UUID.randomUUID()
+        val savedUser = User(
+            id = 4L,
+            username = "octocat",
+            email = "octocat@example.com",
+            displayName = "octocat",
+            authUserId = authUserId
+        )
+        `when`(userRepository.findByAuthUserId(authUserId))
+            .thenReturn(null, savedUser)
+        `when`(userRepository.findByUsername("octocat")).thenReturn(null)
+
+        val result = authService.createGitHubProfile(
+            " octocat ",
+            "octocat@example.com",
+            authUserId
+        )
+
+        assertEquals(savedUser, result.user)
+        assertEquals(true, result.created)
+        verify(userRepository).createGitHubUser(
+            "octocat",
+            "octocat@example.com",
+            "octocat",
+            authUserId
+        )
+    }
+
+    @Test
+    fun `GitHub profile creation is idempotent for an existing Supabase identity`() {
+        val authUserId = UUID.randomUUID()
+        val existingUser = User(
+            id = 4L,
+            username = "octocat",
+            email = "octocat@example.com",
+            displayName = "octocat",
+            authUserId = authUserId
+        )
+        `when`(userRepository.findByAuthUserId(authUserId)).thenReturn(existingUser)
+
+        val result = authService.createGitHubProfile(
+            "another-name",
+            "octocat@example.com",
+            authUserId
+        )
+
+        assertEquals(existingUser, result.user)
+        assertEquals(false, result.created)
+        verify(userRepository, never()).createGitHubUser(
+            "another-name",
+            "octocat@example.com",
+            "another-name",
+            authUserId
+        )
+    }
+
+    @Test
+    fun `GitHub profile creation rejects a username already in use`() {
+        val authUserId = UUID.randomUUID()
+        val anotherUser = User(
+            id = 5L,
+            username = "octocat",
+            email = "someone@example.com",
+            displayName = "Someone",
+            authUserId = UUID.randomUUID()
+        )
+        `when`(userRepository.findByAuthUserId(authUserId)).thenReturn(null)
+        `when`(userRepository.findByUsername("octocat")).thenReturn(anotherUser)
+
+        assertThrows(ResponseStatusException::class.java) {
+            authService.createGitHubProfile(
+                "octocat",
+                "octocat@example.com",
+                authUserId
+            )
+        }
+
+        verify(userRepository, never()).createGitHubUser(
+            "octocat",
+            "octocat@example.com",
+            "octocat",
+            authUserId
+        )
+    }
 }

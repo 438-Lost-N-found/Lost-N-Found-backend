@@ -29,6 +29,27 @@ class UserRepository(
         )
     }
 
+    fun createGitHubUser(
+        username: String,
+        email: String,
+        displayName: String,
+        authUserId: UUID
+    ) {
+        val sql = """
+            INSERT INTO public.users
+                (username, email, display_name, oauth_provider, auth_user_id)
+            VALUES (?, ?, ?, 'github', ?)
+        """.trimIndent()
+
+        jdbcTemplate.update(
+            sql,
+            username,
+            email,
+            displayName,
+            authUserId
+        )
+    }
+
     fun findByUsername(username: String): User? {
         val sql = """
             SELECT id, username, email, display_name, auth_user_id

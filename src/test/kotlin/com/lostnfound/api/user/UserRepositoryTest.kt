@@ -35,4 +35,28 @@ class UserRepositoryTest {
             authUserId
         )
     }
+
+    @Test
+    fun `createGitHubUser records github as oauth provider`() {
+        val authUserId = UUID.randomUUID()
+
+        userRepository.createGitHubUser(
+            username = "octocat",
+            email = "octocat@example.com",
+            displayName = "Octocat",
+            authUserId = authUserId
+        )
+
+        verify(jdbcTemplate).update(
+            """
+            INSERT INTO public.users
+                (username, email, display_name, oauth_provider, auth_user_id)
+            VALUES (?, ?, ?, 'github', ?)
+            """.trimIndent(),
+            "octocat",
+            "octocat@example.com",
+            "Octocat",
+            authUserId
+        )
+    }
 }

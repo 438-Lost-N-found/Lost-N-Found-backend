@@ -84,4 +84,12 @@ class CorsConfigurationTest {
                     );
                 });
     }
+
+    @Test
+    void GitHubProfileCreationRequiresAuthentication() throws Exception {
+        mockMvc().perform(post("/api/auth/profile")
+                        .contentType("application/json")
+                        .content("{\"username\":\"octocat\"}"))
+                .andExpect(status().isUnauthorized());
+    }
 }
