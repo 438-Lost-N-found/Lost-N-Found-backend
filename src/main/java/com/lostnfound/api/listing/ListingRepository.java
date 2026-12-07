@@ -12,12 +12,14 @@ public interface ListingRepository extends JpaRepository<Listing, Long> {
 
     @Query("""
         SELECT l FROM Listing l
-        WHERE (:type IS NULL OR l.listingType = :type)
-          AND (:keyword IS NULL
-               OR LOWER(l.title) LIKE LOWER(CONCAT('%', :keyword, '%'))
-               OR LOWER(l.description) LIKE LOWER(CONCAT('%', :keyword, '%')))
+        WHERE (COALESCE(:type, '') = ''
+               OR l.listingType = COALESCE(:type, ''))
+          AND (COALESCE(:keyword, '') = ''
+               OR LOWER(l.title) LIKE LOWER(CONCAT('%', COALESCE(:keyword, ''), '%'))
+               OR LOWER(l.description) LIKE LOWER(CONCAT('%', COALESCE(:keyword, ''), '%')))
         ORDER BY l.createdAt DESC
         """)
+
     List<Listing> searchListings(
             @Param("keyword") String keyword,
             @Param("type") String type
