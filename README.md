@@ -344,7 +344,7 @@ The associated tests are located in:
 
 ## Admin Role Management API
 
-The Admin Role Management API allows authorized administrators to revoke another user's administrative privileges.
+The Admin Role Management API allows authorized administrators to revoke another user's administrative privileges and verify access to administrative resources.
 
 ### User Roles
 
@@ -375,6 +375,7 @@ This allows administrative privileges to be revoked without requiring the affect
 | Method | Endpoint | Description |
 |---|---|---|
 | PATCH | `/api/v1/admin/users/{id}/revoke` | Revoke a user's administrative privileges |
+| GET | `/api/v1/admin/status` | Verify access to an administrative resource |
 
 ### Revoke Admin Role
 
@@ -444,11 +445,263 @@ The response does not expose the target user's email address, authentication UUI
 
 The current implementation does not prevent administrators from revoking their own privileges or revoking the last administrator. Additional safeguards may be introduced in a future update.
 
+### Admin Status Endpoint
+
+**Endpoint:**
+
+`GET /api/v1/admin/status`
+
+Provides a read-only administrative resource that can be used to verify whether an authenticated user currently has administrative privileges.
+
+The endpoint does not modify user information or database records.
+
+**Authentication:**
+
+- A valid Supabase JWT is required.
+- The requesting user must currently have the `ADMIN` role.
+- The backend checks the user's current database role on each administrative request.
+
+**Example request:**
+
+```http
+GET /api/v1/admin/status
+Authorization: Bearer <ADMIN_SUPABASE_JWT>
+```
+
+**Example PowerShell request:**
+
+```powershell
+$baseUrl = "http://localhost:8080"
+$adminToken = "<ADMIN_SUPABASE_JWT>"
+
+Invoke-RestMethod `
+    -Method Get `
+    -Uri "$baseUrl/api/v1/admin/status" `
+    -Headers @{
+        Authorization = "Bearer $adminToken"
+    }
+```
+
+**Expected successful response:**
+
+`200 OK`
+
+```json
+{
+  "role": "ADMIN",
+  "message": "Admin access granted"
+}
+```
+
+**Expected HTTP responses:**
+
+| HTTP Status | Description |
+|---|---|
+| `200 OK` | Authenticated user currently has administrative privileges |
+| `401 Unauthorized` | Authentication token is missing or invalid |
+| `403 Forbidden` | Authenticated user does not have administrative privileges |
+
+A previously authorized administrator receives `403 Forbidden` after their role is revoked, even if they continue using the same valid JWT.
+
+### Demonstrating Admin Access Revocation
+
+This demonstration verifies the behavior required by Issue #27: revoke a user's administrative role and demonstrate that subsequent administrative requests return `403 Forbidden`.
+
+#### Prerequisites
+
+- A running backend connected to the intended test database.
+- Database migrations `003_add_user_roles.sql` and `004_secure_users_permissions.sql` applied.
+- Two designated test accounts with the `ADMIN` role.
+- A valid Supabase JWT for each test account.
+- The numeric database user ID of the administrator whose privileges will be revoked.
+
+Admin A performs the revocation. Admin B is the target of the revocation.
+
+Use only authorized test accounts and an approved test environment. Do not revoke privileges from real administrators or the last administrator.
+
+#### Step 1: Start the backend
+
+From the repository root:
+
+```powershell
+.\gradlew.bat bootRun
+```
+
+In a separate PowerShell terminal, verify the backend is running:
+
+```powershell
+Invoke-RestMethod http://localhost:8080/actuator/health
+```
+
+Expected response:
+
+```json
+{
+  "status": "UP"
+}
+```
+
+#### Step 2: Configure demonstration variables
+
+```powershell
+$baseUrl = "http://localhost:8080"
+$adminAToken = "<ADMIN_A_SUPABASE_JWT>"
+$adminBToken = "<ADMIN_B_SUPABASE_JWT>"
+$adminBId = 3
+```
+
+Replace the placeholders with valid authentication tokens and the actual numeric database ID of Admin B.
+
+Keep authentication tokens private. Do not commit tokens or include them in screenshots, reports, or shared terminal logs.
+
+#### Step 3: Verify Admin B has administrative access
+
+```powershell
+Invoke-RestMethod `
+    -Method Get `
+    -Uri "$baseUrl/api/v1/admin/status" `
+    -Headers @{
+        Authorization = "Bearer $adminBToken"
+    }
+```
+
+Expected status:
+
+`200 OK`
+
+Expected response:
+
+```json
+{
+  "role": "ADMIN",
+  "message": "Admin access granted"
+}
+```
+
+#### Step 4: Admin A revokes Admin B's privileges
+
+```powershell
+Invoke-RestMethod `
+    -Method Patch `
+    -Uri "$baseUrl/api/v1/admin/users/$adminBId/revoke" `
+    -Headers @{
+        Authorization = "Bearer $adminAToken"
+    }
+```
+
+Expected status:
+
+`200 OK`
+
+Example response:
+
+```json
+{
+  "id": 3,
+  "role": "USER",
+  "message": "User does not have admin privileges"
+}
+```
+
+#### Step 5: Admin B retries using the same JWT
+
+Do not sign in again or refresh Admin B's authentication token.
+
+```powershell
+try {
+    $response = Invoke-WebRequest `
+        -UseBasicParsing `
+        -Method Get `
+        -Uri "$baseUrl/api/v1/admin/status" `
+        -Headers @{
+            Authorization = "Bearer $adminBToken"
+        }
+
+    Write-Host "HTTP Status: $([int]$response.StatusCode)"
+} catch {
+    if ($_.Exception.Response) {
+        Write-Host "HTTP Status: $([int]$_.Exception.Response.StatusCode)"
+    } else {
+        throw
+    }
+}
+```
+
+Expected output:
+
+```text
+HTTP Status: 403
+```
+
+The authentication token remains valid, but the user's current database role no longer authorizes administrative access.
+
+#### Step 6: Verify regular authenticated access remains available
+
+Using the same token, request a regular authenticated resource:
+
+```powershell
+$response = Invoke-WebRequest `
+    -UseBasicParsing `
+    -Method Get `
+    -Uri "$baseUrl/api/v1/items" `
+    -Headers @{
+        Authorization = "Bearer $adminBToken"
+    }
+
+Write-Host "HTTP Status: $([int]$response.StatusCode)"
+```
+
+Expected output:
+
+```text
+HTTP Status: 200
+```
+
+This demonstrates that revocation removes administrative privileges without disabling the user's account or ordinary authenticated access.
+
+#### Step 7: Verify Admin A retains administrative access
+
+```powershell
+Invoke-RestMethod `
+    -Method Get `
+    -Uri "$baseUrl/api/v1/admin/status" `
+    -Headers @{
+        Authorization = "Bearer $adminAToken"
+    }
+```
+
+Expected status:
+
+`200 OK`
+
+Expected response:
+
+```json
+{
+  "role": "ADMIN",
+  "message": "Admin access granted"
+}
+```
+
+#### Expected Demonstration Results
+
+| Step | Requesting User | Operation | Expected Status |
+|---|---|---|---|
+| 1 | Admin B | Access admin status endpoint before revocation | `200 OK` |
+| 2 | Admin A | Revoke Admin B's administrative privileges | `200 OK` |
+| 3 | User B | Access admin status endpoint using the same JWT | `403 Forbidden` |
+| 4 | User B | Access regular authenticated resource | `200 OK` |
+| 5 | Admin A | Access admin status endpoint | `200 OK` |
+
+To repeat the demonstration, an authorized database administrator must restore the designated test account's administrative role in the approved test environment.
+
+The before-and-after administrative authorization sequence has been verified through automated HTTP integration tests. The live Supabase demonstration remains pending.
+
 ### Admin API Error Handling
 
 | HTTP Status | Description |
 |---|---|
-| `200 OK` | Target user no longer has administrative privileges |
+| `200 OK` | Successful administrative access or role revocation |
 | `400 Bad Request` | Invalid user ID format |
 | `401 Unauthorized` | Missing or invalid authentication token |
 | `403 Forbidden` | Authenticated requesting user does not have administrative privileges |
@@ -467,6 +720,7 @@ The administrative role management implementation is located in:
 | `UserRepository.kt` | Database user lookup and role revocation |
 | `AdminUserService.kt` | Business logic for administrative role revocation |
 | `AdminUserController.kt` | REST endpoint and revocation response |
+| `AdminStatusController.kt` | Read-only endpoint for verifying administrative access |
 
 The administrative security implementation is located in:
 
@@ -529,7 +783,104 @@ All 20 targeted automated tests passed successfully.
 
 These tests do not require live Supabase credentials.
 
-Live Supabase verification and the complete before-and-after demonstration of administrative access revocation remain separate integration tasks.
+### Admin Access Revocation HTTP Integration Testing
+
+Issue #27 introduces `AdminAccessRevocationHttpTest.kt`, containing nine additional HTTP integration tests.
+
+The test class verifies the actual administrative controllers, revocation service, authorization service, and Spring Security filter chain.
+
+JWT decoding and repository operations are mocked. The mocked repository maintains the target user's current role so the tests can verify authorization changes following a revocation request.
+
+| Test Scenario | Expected Result |
+|---|---|
+| Administrator accesses the admin status endpoint | `200 OK` |
+| Regular user accesses the admin status endpoint | `403 Forbidden` |
+| Unauthenticated user accesses the admin status endpoint | `401 Unauthorized` |
+| Invalid token accesses the admin status endpoint | `401 Unauthorized` |
+| Revoked administrator retries with the same token | `200 OK` before revocation, `403 Forbidden` afterward |
+| Revoked administrator attempts to revoke another user | `403 Forbidden` |
+| Revoked administrator accesses a regular authenticated resource | `200 OK` before and after revocation |
+| Another administrator retains administrative access | `200 OK` |
+| Unauthenticated user accesses a regular authenticated resource | `401 Unauthorized` |
+
+The regular authenticated test endpoint is registered only within the test application context. It is not exposed as a production API endpoint.
+
+Run the Issue #27 HTTP integration tests:
+
+```powershell
+.\gradlew.bat test --tests "com.lostnfound.api.user.AdminAccessRevocationHttpTest"
+```
+
+### Admin Access Revocation Test Results
+
+All nine targeted HTTP integration tests passed successfully.
+
+| Metric | Result |
+|---|---:|
+| Total tests | 9 |
+| Passed | 9 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 0 |
+
+The tests confirm that administrative privileges are evaluated using the user's current role rather than relying exclusively on the original authentication token.
+
+### Combined Admin Feature Testing
+
+The revocation and admin access verification features introduce 29 automated tests across four test classes.
+
+| Test Class | Tests |
+|---|---:|
+| `AdminUserServiceTest.kt` | 5 |
+| `AdminRoleRevocationPersistenceTest.kt` | 8 |
+| `AdminRoleRevocationHttpTest.kt` | 7 |
+| `AdminAccessRevocationHttpTest.kt` | 9 |
+| Total | 29 |
+
+Run all four test classes:
+
+```powershell
+.\gradlew.bat test --tests "com.lostnfound.api.user.AdminUserServiceTest" --tests "com.lostnfound.api.user.AdminRoleRevocationPersistenceTest" --tests "com.lostnfound.api.user.AdminRoleRevocationHttpTest" --tests "com.lostnfound.api.user.AdminAccessRevocationHttpTest"
+```
+
+### Full Backend Regression Test Results
+
+The full backend regression suite was executed on December 7, 2026, using:
+
+```powershell
+.\gradlew.bat clean test
+```
+
+Results:
+
+| Metric | Result |
+|---|---:|
+| Total tests | 99 |
+| Passed | 98 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 1 |
+| Build status | SUCCESSFUL |
+
+The skipped test is `SupabaseDatabaseConnectionTests`, which is an optional live database connection test.
+
+All executed tests passed successfully.
+
+### Remaining Admin Integration Verification
+
+The automated tests verify administrative authorization, role revocation, HTTP response codes, and preservation of regular authenticated access.
+
+The remaining live verification tasks include:
+
+- Confirming that the required role migrations are applied to the intended Supabase database.
+- Preparing two authorized administrator test accounts.
+- Obtaining valid Supabase authentication tokens.
+- Running the before-and-after revocation demonstration against the running backend.
+- Confirming that the target administrator receives `403 Forbidden` using the same JWT after revocation.
+- Confirming that the target user retains access to regular authenticated resources.
+- Confirming that the other administrator retains administrative privileges.
+
+The automated HTTP tests use mocked JWT decoding and repository operations, while the persistence tests use H2. These tests do not replace live PostgreSQL and Supabase verification.
 
 ### Related Admin Issues
 
