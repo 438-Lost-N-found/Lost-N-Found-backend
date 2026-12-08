@@ -37,22 +37,26 @@ class UserRepositoryTest {
     }
 
     @Test
-    fun `linkAuthUserId updates user with Google account`() {
+    fun `createGitHubUser records github as oauth provider`() {
         val authUserId = UUID.randomUUID()
 
-        userRepository.linkAuthUserId(
-            email = "test@example.com",
+        userRepository.createGitHubUser(
+            username = "octocat",
+            email = "octocat@example.com",
+            displayName = "Octocat",
             authUserId = authUserId
         )
 
         verify(jdbcTemplate).update(
             """
-            UPDATE public.users
-            SET auth_user_id = ?, "OAuthSignIn" = 'google'
-            WHERE LOWER(email) = LOWER(?)
+            INSERT INTO public.users
+                (username, email, display_name, "OAuthSignIn", auth_user_id)
+            VALUES (?, ?, ?, 'github', ?)
             """.trimIndent(),
-            authUserId,
-            "test@example.com"
+            "octocat",
+            "octocat@example.com",
+            "Octocat",
+            authUserId
         )
     }
 }

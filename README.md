@@ -228,28 +228,29 @@ Authentication-related responses describe the intended behavior pending full Spr
 
 ## Authentication Integration
 
-The application is being designed to use Supabase JWT authentication.
+The backend validates Supabase access-token signatures using the project's JWKS endpoint and checks the issuer, expiration, and `authenticated` audience. The Supabase project URL is configured with `SUPABASE_URL`. GitHub OAuth itself is configured in the Supabase dashboard; do not put the GitHub OAuth client secret in this backend.
 
-The planned authentication flow is:
+Set `CORS_ALLOWED_ORIGINS` to a comma-separated list of the frontend origins allowed to call the API. It defaults to `http://localhost:8081` for the existing local setup.
 
-1. A student signs in through Supabase authentication.
-2. The frontend sends the JWT in the Authorization header.
-3. Spring Security validates the JWT.
-4. The backend extracts the Supabase UUID from the JWT subject.
-5. The authenticated-user lookup resolves the UUID to the numeric `users.id`.
-6. The listing service creates the listing using that database user ID.
-
-Example Authorization header:
+After a user completes GitHub sign-in through Supabase, the frontend should send the Supabase access token to the protected profile endpoint with a username:
 
 ```http
-Authorization: Bearer <SUPABASE_JWT>
+POST /api/auth/profile
+Authorization: Bearer <SUPABASE_ACCESS_TOKEN>
+Content-Type: application/json
 ```
 
-The listing API currently defines an `AuthenticatedUserLookup` interface for this integration.
+```http
+{"username":"octocat"}
+```
 
-The real implementation of the lookup and Spring Security JWT validation are still pending.
+The backend takes the Supabase user UUID and email from the validated JWT, creates a local `public.users` row with `oauth_provider = 'github'`, and returns the existing row for repeated requests. Usernames must be unique and at most 50 characters. A token without an email claim cannot create a profile; configure Supabase/GitHub to return an email for these users. The endpoint does not accept an email or user ID from the request body.
 
-The existing `users` table must also support a reliable mapping between the Supabase UUID and the numeric database user ID.
+The endpoint responds with `201 Created` for a new profile, `200 OK` when returning an existing profile, `409 Conflict` if the username or email is already in use, and `401 Unauthorized` for missing or invalid tokens.
+
+Use the returned local user ID through the backend's existing user lookup for listing ownership. The browser must send the Supabase access token—not a GitHub access token—to protected backend endpoints.
+
+The users table must have the `auth_user_id` column and its unique index from `database/migrations/002_add_username_auth.sql`.
 
 ---
 

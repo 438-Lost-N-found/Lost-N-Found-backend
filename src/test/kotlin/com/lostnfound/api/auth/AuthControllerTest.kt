@@ -8,6 +8,8 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.springframework.http.HttpStatus
+import org.springframework.web.server.ResponseStatusException
+import org.springframework.security.oauth2.jwt.Jwt
 import java.util.UUID
 
 class AuthControllerTest {
@@ -77,5 +79,67 @@ class AuthControllerTest {
             username = "testuser",
             password = "password123"
         )
+    }
+
+    @Test
+    fun `GitHub profile uses identity and email from the verified token`() {
+        val authUserId = UUID.randomUUID()
+        val jwt = Jwt.withTokenValue("verified-token")
+            .header("alg", "RS256")
+            .subject(authUserId.toString())
+            .claim("email", "octocat@example.com")
+            .claim(
+                "app_metadata",
+                mapOf("provider" to "github", "providers" to listOf("github"))
+            )
+            .build()
+        val expectedUser = User(
+            id = 1L,
+            username = "octocat",
+            email = "octocat@example.com",
+            displayName = "octocat",
+            authUserId = authUserId
+        )
+        `when`(
+            authService.createGitHubProfile(
+                "octocat",
+                "octocat@example.com",
+                authUserId
+            )
+        ).thenReturn(GitHubProfileResult(expectedUser, created = true))
+
+        val result = authController.createGitHubProfile(
+            GitHubProfileRequest("octocat"),
+            jwt
+        )
+
+        assertEquals(HttpStatus.CREATED, result.statusCode)
+        assertEquals(expectedUser, result.body)
+        verify(authService).createGitHubProfile(
+            "octocat",
+            "octocat@example.com",
+            authUserId
+        )
+    }
+
+    @Test
+    fun `GitHub profile rejects tokens without a GitHub provider`() {
+        val jwt = Jwt.withTokenValue("verified-token")
+            .header("alg", "RS256")
+            .subject(UUID.randomUUID().toString())
+            .claim("email", "user@example.com")
+            .claim("app_metadata", mapOf("provider" to "email"))
+            .build()
+
+        val exception = org.junit.jupiter.api.Assertions.assertThrows(
+            ResponseStatusException::class.java
+        ) {
+            authController.createGitHubProfile(
+                GitHubProfileRequest("user"),
+                jwt
+            )
+        }
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.statusCode)
     }
 }

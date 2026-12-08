@@ -88,4 +88,12 @@ class CorsConfigurationTest {
                     org.junit.jupiter.api.Assertions.assertTrue(status == 401 || status == 403, "Creating listings needs authentication");
                 });
     }
+
+    @Test
+    void GitHubProfileCreationRequiresAuthentication() throws Exception {
+        mockMvc().perform(post("/api/auth/profile")
+                        .contentType("application/json")
+                        .content("{\"username\":\"octocat\"}"))
+                .andExpect(status().isUnauthorized());
+    }
 }
