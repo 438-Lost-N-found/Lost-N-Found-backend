@@ -52,7 +52,8 @@ class SecurityConfig {
     @Bean
     fun securityFilterChain(
         http: HttpSecurity,
-        corsConfigurationSource: CorsConfigurationSource
+        corsConfigurationSource: CorsConfigurationSource,
+        adminAuthorizationService: AdminAuthorizationService
     ): SecurityFilterChain {
         http
             .cors { it.configurationSource(corsConfigurationSource) }
@@ -84,9 +85,6 @@ class SecurityConfig {
                     }
 
                 it.anyRequest().authenticated()
-            }
-            .oauth2ResourceServer {
-                it.jwt { }
             }
 
         return http.build()

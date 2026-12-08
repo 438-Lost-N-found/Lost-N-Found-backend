@@ -50,7 +50,7 @@ class UserRepositoryTest {
         verify(jdbcTemplate).update(
             """
             INSERT INTO public.users
-                (username, email, display_name, oauth_provider, auth_user_id)
+                (username, email, display_name, "OAuthSignIn", auth_user_id)
             VALUES (?, ?, ?, 'github', ?)
             """.trimIndent(),
             "octocat",
