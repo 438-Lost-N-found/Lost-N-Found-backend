@@ -126,4 +126,37 @@ class UserRepository(private val jdbcTemplate: JdbcTemplate) {
 
         jdbcTemplate.update(sql, authUserId, email)
     }
+
+    fun findById(id: Long): User? {
+        val sql = """
+            SELECT id, username, email, display_name, auth_user_id, role
+            FROM public.users
+            WHERE id = ?
+        """.trimIndent()
+
+        val users = jdbcTemplate.query(sql, { rs, _ ->
+            User(
+                id = rs.getLong("id"),
+                username = rs.getString("username"),
+                email = rs.getString("email"),
+                displayName = rs.getString("display_name"),
+                authUserId = rs.getString("auth_user_id")
+                    ?.let { UUID.fromString(it) },
+                role = UserRole.valueOf(rs.getString("role"))
+            )
+        }, id)
+
+        return users.firstOrNull()
+    }
+
+    fun revokeAdminRole(userId: Long): Boolean {
+        val sql = """
+            UPDATE public.users
+            SET role = 'USER'
+            WHERE id = ?
+            AND role = 'ADMIN'
+        """.trimIndent()
+
+        return jdbcTemplate.update(sql, userId) > 0
+    }
 }

@@ -342,6 +342,203 @@ The associated tests are located in:
 
 ---
 
+## Admin Role Management API
+
+The Admin Role Management API allows authorized administrators to revoke another user's administrative privileges.
+
+### User Roles
+
+The backend supports two user roles:
+
+| Role | Description |
+|---|---|
+| `USER` | Standard authenticated user |
+| `ADMIN` | User authorized to access administrative resources |
+
+User roles are stored in the `role` column of the PostgreSQL `public.users` table. New users receive the `USER` role by default.
+
+The following database migrations establish role management and database permissions:
+
+- `003_add_user_roles.sql`
+- `004_secure_users_permissions.sql`
+
+### Admin Authorization
+
+Administrative endpoints under `/api/v1/admin/**` require a valid Supabase JWT and the `ADMIN` role.
+
+The backend determines administrative privileges using the user's current database role rather than relying on a role stored in the JWT.
+
+This allows administrative privileges to be revoked without requiring the affected user to sign out or obtain a new authentication token.
+
+### API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| PATCH | `/api/v1/admin/users/{id}/revoke` | Revoke a user's administrative privileges |
+
+### Revoke Admin Role
+
+**Endpoint:**
+
+`PATCH /api/v1/admin/users/{id}/revoke`
+
+Changes the target user's role from `ADMIN` to `USER`.
+
+**Authentication:**
+
+- A valid Supabase JWT is required.
+- The requesting user must have the `ADMIN` role.
+- The target user is identified by their numeric database user ID, not their Supabase authentication UUID.
+
+**Request body:**
+
+No request body is required.
+
+**Example request:**
+
+```http
+PATCH /api/v1/admin/users/3/revoke
+Authorization: Bearer <ADMIN_SUPABASE_JWT>
+```
+
+**Example PowerShell request:**
+
+```powershell
+$baseUrl = "http://localhost:8080"
+$adminToken = "<ADMIN_SUPABASE_JWT>"
+$targetUserId = 3
+
+Invoke-RestMethod `
+    -Method Patch `
+    -Uri "$baseUrl/api/v1/admin/users/$targetUserId/revoke" `
+    -Headers @{
+        Authorization = "Bearer $adminToken"
+    }
+```
+
+Use designated test accounts when testing role revocation. Do not commit real authentication tokens or credentials.
+
+**Expected successful response:**
+
+`200 OK`
+
+```json
+{
+  "id": 3,
+  "role": "USER",
+  "message": "User does not have admin privileges"
+}
+```
+
+The response does not expose the target user's email address, authentication UUID, or other account information.
+
+### Revocation Behavior
+
+- The target user's role is updated in the database.
+- Existing account information is preserved.
+- The target user remains authenticated but no longer has administrative privileges.
+- Administrative authorization checks use the current database role.
+- Revocation is idempotent. Revoking a user who already has the `USER` role returns `200 OK` without performing an unnecessary database update.
+- A nonexistent target user returns `404 Not Found`.
+- Unauthorized requests do not execute the revocation operation.
+
+The current implementation does not prevent administrators from revoking their own privileges or revoking the last administrator. Additional safeguards may be introduced in a future update.
+
+### Admin API Error Handling
+
+| HTTP Status | Description |
+|---|---|
+| `200 OK` | Target user no longer has administrative privileges |
+| `400 Bad Request` | Invalid user ID format |
+| `401 Unauthorized` | Missing or invalid authentication token |
+| `403 Forbidden` | Authenticated requesting user does not have administrative privileges |
+| `404 Not Found` | Target user does not exist |
+
+### Admin Implementation Structure
+
+The administrative role management implementation is located in:
+
+`src/main/kotlin/com/lostnfound/api/user/`
+
+| File | Responsibility |
+|---|---|
+| `User.kt` | User model containing the user's role |
+| `UserRole.kt` | Defines the supported USER and ADMIN roles |
+| `UserRepository.kt` | Database user lookup and role revocation |
+| `AdminUserService.kt` | Business logic for administrative role revocation |
+| `AdminUserController.kt` | REST endpoint and revocation response |
+
+The administrative security implementation is located in:
+
+`src/main/kotlin/com/lostnfound/api/config/`
+
+| File | Responsibility |
+|---|---|
+| `AdminAuthorizationService.kt` | Checks the authenticated user's current database role |
+| `SecurityConfig.kt` | Protects administrative endpoints using Spring Security |
+
+### Admin Role Revocation Testing
+
+The administrative role revocation implementation includes 20 automated tests across three test classes.
+
+| Test Class | Number of Tests | Purpose |
+|---|---|---|
+| `AdminUserServiceTest.kt` | 5 | Business logic, idempotency, and missing-user handling |
+| `AdminRoleRevocationPersistenceTest.kt` | 8 | Database lookup, role persistence, and preservation of user information |
+| `AdminRoleRevocationHttpTest.kt` | 7 | HTTP routing, authentication, authorization, and response codes |
+| Total | 20 | |
+
+The service tests use Mockito to verify business logic.
+
+The persistence tests use an isolated H2 in-memory database and the actual role migration to verify database updates.
+
+The HTTP tests use Spring MVC and the application's Spring Security configuration with mocked JWT decoding and repository operations.
+
+Run the service tests:
+
+```powershell
+.\gradlew.bat test --tests "com.lostnfound.api.user.AdminUserServiceTest"
+```
+
+Run the database persistence tests:
+
+```powershell
+.\gradlew.bat test --tests "com.lostnfound.api.user.AdminRoleRevocationPersistenceTest"
+```
+
+Run the HTTP integration tests:
+
+```powershell
+.\gradlew.bat test --tests "com.lostnfound.api.user.AdminRoleRevocationHttpTest"
+```
+
+Run all admin role revocation tests together:
+
+```powershell
+.\gradlew.bat test --tests "com.lostnfound.api.user.AdminUserServiceTest" --tests "com.lostnfound.api.user.AdminRoleRevocationPersistenceTest" --tests "com.lostnfound.api.user.AdminRoleRevocationHttpTest"
+```
+
+### Admin Role Revocation Test Results
+
+All 20 targeted automated tests passed successfully.
+
+- Total tests: 20
+- Passed: 20
+- Failed: 0
+- Skipped: 0
+
+These tests do not require live Supabase credentials.
+
+Live Supabase verification and the complete before-and-after demonstration of administrative access revocation remain separate integration tasks.
+
+### Related Admin Issues
+
+- Admin user roles: https://github.com/438-Lost-N-found/Lost-N-Found-backend/issues/29
+- Revoke admin access: https://github.com/438-Lost-N-found/Lost-N-Found-backend/issues/30
+- Demonstrate 403 after revocation: https://github.com/438-Lost-N-found/Lost-N-Found-backend/issues/27
+
+---
+
 ## Related Project
 
 Campus Lost & Found is a CST 438 group project.
