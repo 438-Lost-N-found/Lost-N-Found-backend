@@ -6,7 +6,7 @@ ADD COLUMN IF NOT EXISTS username VARCHAR(50);
 ALTER TABLE public.users
 ADD COLUMN IF NOT EXISTS auth_user_id UUID;
 
--- Usernames must be unique (case-insensitive)
+-- Usernames must be unique
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username
 ON public.users (LOWER(username))
 WHERE username IS NOT NULL;

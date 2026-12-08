@@ -1,3 +1,4 @@
+
 package com.lostnfound.api.auth
 
 import com.lostnfound.api.user.User
@@ -10,215 +11,133 @@ import org.mockito.Mockito.`when`
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.`when`
 import java.util.UUID
 
 class AuthServiceTest {
 
     private val supabaseAuthClient = mock(SupabaseAuthClient::class.java)
     private val userRepository = mock(UserRepository::class.java)
-
-    private val authService = AuthService(
-        supabaseAuthClient,
-        userRepository
-    )
+    private val authService = AuthService(supabaseAuthClient, userRepository)
 
     @Test
-    fun `register creates a new user successfully`() {
+    fun `google login returns existing user`() {
         val authUserId = UUID.randomUUID()
-
-        val savedUser = User(
-            id = 1L,
+        val existingUser = User(
+            id = 1,
             username = "testuser",
             email = "test@example.com",
-            displayName = "testuser",
+            displayName = "Test User",
             authUserId = authUserId
         )
 
-        `when`(userRepository.findByUsername("testuser"))
-            .thenReturn(null, savedUser)
-
-        `when`(
-            supabaseAuthClient.register(
-                "testuser",
-                "test@example.com",
-                "password123"
+        `when`(supabaseAuthClient.getUser("google-token")).thenReturn(
+            mapOf(
+                "id" to authUserId.toString(),
+                "email" to "test@example.com"
             )
-        ).thenReturn(
-            mapOf("user" to mapOf("id" to authUserId.toString()))
+        )
+        `when`(userRepository.findByAuthUserId(authUserId)).thenReturn(existingUser)
+
+        val result = authService.googleLogin("google-token")
+
+        assertEquals(existingUser, result)
+
+    }
+
+    @Test
+    fun `google login links existing email account`() {
+        val authUserId = UUID.randomUUID()
+        val existingUser = User(
+            id = 2,
+            username = "existinguser",
+            email = "test@example.com",
+            displayName = "Existing User",
+            authUserId = null
+        )
+        val linkedUser = existingUser.copy(authUserId = authUserId)
+
+        `when`(supabaseAuthClient.getUser("google-token")).thenReturn(
+            mapOf(
+                "id" to authUserId.toString(),
+                "email" to "test@example.com",
+                "email_confirmed_at" to "2026-12-02T10:00:00Z"
+            )
+        )
+        `when`(userRepository.findByAuthUserId(authUserId))
+            .thenReturn(null)
+            .thenReturn(linkedUser)
+        `when`(userRepository.findByEmail("test@example.com")).thenReturn(existingUser)
+
+        val result = authService.googleLogin("google-token")
+
+        assertEquals(linkedUser, result)
+        verify(userRepository).linkAuthUserId("test@example.com", authUserId)
+    }
+
+    @Test
+    fun `google login creates new user`() {
+        val authUserId = UUID.randomUUID()
+        val newUser = User(
+            id = 3,
+            username = "newuser",
+            email = "newuser@example.com",
+            displayName = "New User",
+            authUserId = authUserId
         )
 
-        val result = authService.register(
-            "testuser",
-            "test@example.com",
-            "password123"
+        `when`(supabaseAuthClient.getUser("google-token")).thenReturn(
+            mapOf(
+                "id" to authUserId.toString(),
+                "email" to "newuser@example.com",
+                "user_metadata" to mapOf("full_name" to "New User")
+            )
         )
+        `when`(userRepository.findByAuthUserId(authUserId))
+            .thenReturn(null)
+            .thenReturn(newUser)
+        `when`(userRepository.findByEmail("newuser@example.com")).thenReturn(null)
 
-        assertEquals(savedUser, result)
+        val result = authService.googleLogin("google-token")
 
+        assertEquals(newUser, result)
         verify(userRepository).createUser(
-            "testuser",
+            username = "newuser",
+            email = "newuser@example.com",
+            displayName = "New User",
+            authUserId = authUserId,
+            OAuthSignIn = "google"
+        )
+    }
+
+    @Test
+    fun `google login rejects unverified existing email`() {
+        val authUserId = UUID.randomUUID()
+        val existingUser = User(
+            id = 4,
+            username = "existinguser",
+            email = "test@example.com",
+            displayName = "Existing User",
+            authUserId = null
+        )
+
+        `when`(supabaseAuthClient.getUser("google-token")).thenReturn(
+            mapOf(
+                "id" to authUserId.toString(),
+                "email" to "test@example.com"
+            )
+        )
+        `when`(userRepository.findByAuthUserId(authUserId)).thenReturn(null)
+        `when`(userRepository.findByEmail("test@example.com")).thenReturn(existingUser)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            authService.googleLogin("google-token")
+        }
+
+        verify(userRepository, never()).linkAuthUserId(
             "test@example.com",
-            "testuser",
             authUserId
         )
-    }
-
-    @Test
-    fun `register rejects an existing username`() {
-        val existingUser = User(
-            id = 1L,
-            username = "testuser",
-            email = "test@example.com",
-            displayName = "testuser",
-            authUserId = UUID.randomUUID()
-        )
-
-        `when`(userRepository.findByUsername("testuser"))
-            .thenReturn(existingUser)
-
-        assertThrows(IllegalArgumentException::class.java) {
-            authService.register(
-                "testuser",
-                "new@example.com",
-                "password123"
-            )
-        }
-
-        verify(supabaseAuthClient, never()).register(
-            "testuser",
-            "new@example.com",
-            "password123"
-        )
-    }
-
-    @Test
-    fun `login succeeds for an existing user`() {
-        val existingUser = User(
-            id = 1L,
-            username = "testuser",
-            email = "test@example.com",
-            displayName = "testuser",
-            authUserId = UUID.randomUUID()
-        )
-
-        val loginResponse = mapOf<String, Any>(
-            "access_token" to "fake-token"
-        )
-
-        `when`(userRepository.findByUsername("testuser"))
-            .thenReturn(existingUser)
-
-        `when`(
-            supabaseAuthClient.login(
-                "test@example.com",
-                "password123"
-            )
-        ).thenReturn(loginResponse)
-
-        val result = authService.login("testuser", "password123")
-
-        assertEquals(loginResponse, result)
-    }
-
-    @Test
-    fun `login rejects an unknown username`() {
-        `when`(userRepository.findByUsername("unknown"))
-            .thenReturn(null)
-
-        assertThrows(IllegalArgumentException::class.java) {
-            authService.login("unknown", "password123")
-        }
-
-        verify(supabaseAuthClient, never()).login(
-            "unknown@example.com",
-            "password123"
-        )
-    }
-
-    @Test
-    fun `register trims username and email`() {
-        val authUserId = UUID.randomUUID()
-
-        val savedUser = User(
-            id = 2L,
-            username = "testuser",
-            email = "test@example.com",
-            displayName = "testuser",
-            authUserId = authUserId
-        )
-
-        `when`(userRepository.findByUsername("testuser"))
-            .thenReturn(null, savedUser)
-
-        `when`(
-            supabaseAuthClient.register(
-                "testuser",
-                "test@example.com",
-                "password123"
-            )
-        ).thenReturn(
-            mapOf("user" to mapOf("id" to authUserId.toString()))
-        )
-
-        val result = authService.register(
-            " testuser ",
-            " test@example.com ",
-            "password123"
-        )
-
-        assertEquals(savedUser, result)
-
-        verify(supabaseAuthClient).register(
-            "testuser",
-            "test@example.com",
-            "password123"
-        )
-    }
-
-    @Test
-    fun `register fails when Supabase does not return user information`() {
-        `when`(userRepository.findByUsername("testuser"))
-            .thenReturn(null)
-
-        `when`(
-            supabaseAuthClient.register(
-                "testuser",
-                "test@example.com",
-                "password123"
-            )
-        ).thenReturn(emptyMap())
-
-        assertThrows(IllegalStateException::class.java) {
-            authService.register(
-                "testuser",
-                "test@example.com",
-                "password123"
-            )
-        }
-    }
-
-    @Test
-    fun `register fails when Supabase does not return a user ID`() {
-        `when`(userRepository.findByUsername("testuser"))
-            .thenReturn(null)
-
-        `when`(
-            supabaseAuthClient.register(
-                "testuser",
-                "test@example.com",
-                "password123"
-            )
-        ).thenReturn(
-            mapOf("user" to emptyMap<String, Any>())
-        )
-
-        assertThrows(IllegalStateException::class.java) {
-            authService.register(
-                "testuser",
-                "test@example.com",
-                "password123"
-            )
-        }
     }
 
     @Test

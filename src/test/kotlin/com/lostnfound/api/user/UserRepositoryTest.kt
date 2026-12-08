@@ -1,3 +1,4 @@
+
 package com.lostnfound.api.user
 
 import org.junit.jupiter.api.Test
@@ -9,7 +10,6 @@ import java.util.UUID
 class UserRepositoryTest {
 
     private val jdbcTemplate = mock(JdbcTemplate::class.java)
-
     private val userRepository = UserRepository(jdbcTemplate)
 
     @Test
@@ -25,13 +25,13 @@ class UserRepositoryTest {
 
         verify(jdbcTemplate).update(
             """
-            INSERT INTO public.users
-                (username, email, display_name, oauth_provider, auth_user_id)
-            VALUES (?, ?, ?, 'email', ?)
+            INSERT INTO public.users (username, email, display_name, "OAuthSignIn", auth_user_id)
+            VALUES (?, ?, ?, ?, ?)
             """.trimIndent(),
             "testuser",
             "test@example.com",
             "Test User",
+            "email",
             authUserId
         )
     }

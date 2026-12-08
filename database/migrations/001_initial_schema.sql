@@ -1,12 +1,9 @@
--- Lost-N-Found
--- Sprint 1: Initial Supabase PostgreSQL Schema
-
 -- Users
 CREATE TABLE IF NOT EXISTS public.users (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     email VARCHAR(255) NOT NULL UNIQUE,
     display_name VARCHAR(100) NOT NULL,
-    oauth_provider VARCHAR(30),
+    "OAuthSignIn" VARCHAR(30),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

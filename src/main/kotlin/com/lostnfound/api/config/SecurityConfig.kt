@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.security.config.Customizer
 import org.springframework.http.HttpMethod
+import org.springframework.security.authorization.AuthorizationDecision
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator
 import org.springframework.security.oauth2.core.OAuth2Error
@@ -61,16 +62,31 @@ class SecurityConfig {
                 it.requestMatchers(
                     "/",
                     "/reset-password.html",
-                    "/actuator/health"
+                    "/actuator/health",
+                    "/error"
                 ).permitAll()
+
 
                 it.requestMatchers(
                     HttpMethod.POST,
                     "/api/auth/register",
-                    "/api/auth/login"
+                    "/api/auth/login",
+                    "/api/auth/google"
                 ).permitAll()
 
+                it.requestMatchers("/api/v1/admin/**")
+                    .access { authentication, _ ->
+                        AuthorizationDecision(
+                            adminAuthorizationService.isAdmin(
+                                authentication.get()
+                            )
+                        )
+                    }
+
                 it.anyRequest().authenticated()
+            }
+            .oauth2ResourceServer {
+                it.jwt { }
             }
 
         return http.build()
