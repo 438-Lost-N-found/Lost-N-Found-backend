@@ -22,17 +22,17 @@ class SupabaseAuthClient(
     fun register(username: String, email: String, password: String): Map<String, Any> {
         return try {
             restClient.post()
-            .uri("/auth/v1/signup").body(
-                mapOf(
-                    "email" to email,
-                    "password" to password,
-                    "data" to mapOf("username" to username)
+                .uri("/auth/v1/signup").body(
+                    mapOf(
+                        "email" to email,
+                        "password" to password,
+                        "data" to mapOf("username" to username)
+
+                    )
 
                 )
-
-            )
-            .retrieve().body(object : ParameterizedTypeReference<Map<String, Any>>() {}) ?: emptyMap()
-
+                .retrieve().body(object : ParameterizedTypeReference<Map<String, Any>>() {})
+                ?: emptyMap()
 
 
         } catch (ex: RestClientResponseException) {
@@ -54,14 +54,21 @@ class SupabaseAuthClient(
             .body(object : ParameterizedTypeReference<Map<String, Any>>() {})
             ?: emptyMap()
     }
-    fun getUser(accessToken: String): Map<String, Any> {
-        return restClient.get()
-            .uri("/auth/v1/user")
-            .header("Authorization", "Bearer $accessToken")
-            .retrieve()
-            .body(object : ParameterizedTypeReference<Map<String, Any>>() {})
-            ?: emptyMap()
-    }
 
+    fun getUser(accessToken: String): Map<String, Any> {
+        return try {
+            restClient.get()
+                .uri("/auth/v1/user")
+                .headers { it.set("Authorization", "Bearer $accessToken") }
+                .retrieve()
+                .body(object : ParameterizedTypeReference<Map<String, Any>>() {})
+                ?: emptyMap()
+
+        } catch (ex: RestClientResponseException) {
+            throw IllegalStateException(
+                "Supabase user verification failed (${ex.statusCode}): ${ex.responseBodyAsString}"
+            )
+        }
+    }
 
 }

@@ -82,4 +82,19 @@ class AuthController(private val authService: AuthService) {
         val accessToken = authorization.removePrefix("Bearer ").trim()
         return authService.googleLogin(accessToken)
     }
+
+    @GetMapping("profile")
+    fun getOAuthProfile(@AuthenticationPrincipal jwt: Jwt): ResponseEntity<User> {
+        val authUserId = try {
+            UUID.fromString(jwt.subject)
+
+        } catch (exception: IllegalArgumentException) {
+            throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid authenticated user ID")
+        }
+        val user =authService.findOAuthProfile(authUserId)  ?: return ResponseEntity.notFound().build()
+        return ResponseEntity.ok(user)
+
+
+    }
+
 }
