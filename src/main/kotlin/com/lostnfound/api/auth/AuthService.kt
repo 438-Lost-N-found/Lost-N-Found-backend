@@ -50,7 +50,7 @@ class AuthService(
 
     fun login(username: String, password: String): Map<String, Any> {
         val cleanUsername = username.trim()
-        val user = userRepository.findByUsername(cleanUsername) ?: throw IllegalArgumentException("Wrong username or password")
+        val user = userRepository.findByUsername(cleanUsername) ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED,"Wrong username or password")
 
         return supabaseAuthClient.login(user.email, password)
     }

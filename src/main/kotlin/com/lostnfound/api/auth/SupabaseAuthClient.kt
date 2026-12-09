@@ -7,6 +7,8 @@ import org.springframework.http.MediaType
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientResponseException
+import org.springframework.http.HttpStatus
+import org.springframework.web.server.ResponseStatusException
 
 @Component
 class SupabaseAuthClient(
@@ -42,17 +44,23 @@ class SupabaseAuthClient(
     }
 
     fun login(email: String, password: String): Map<String, Any> {
-        return restClient.post()
-            .uri("/auth/v1/token?grant_type=password")
-            .body(
-                mapOf(
-                    "email" to email,
-                    "password" to password
+        return try {
+            restClient.post()
+                .uri("/auth/v1/token?grant_type=password")
+                .body(
+                    mapOf(
+                        "email" to email,
+                        "password" to password
+                    )
                 )
-            )
-            .retrieve()
-            .body(object : ParameterizedTypeReference<Map<String, Any>>() {})
-            ?: emptyMap()
+                .retrieve()
+                .body(object : ParameterizedTypeReference<Map<String, Any>>() {})
+                ?: emptyMap()
+        } catch (ex: RestClientResponseException){
+            throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Wrong username or password")
+
+
+        }
     }
 
     fun getUser(accessToken: String): Map<String, Any> {
