@@ -50,9 +50,13 @@ class AuthService(
 
     fun login(username: String, password: String): Map<String, Any> {
         val cleanUsername = username.trim()
-        val user = userRepository.findByUsername(cleanUsername) ?: throw IllegalArgumentException("Invalid username or password")
+        val user = userRepository.findByUsername(cleanUsername) ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED,"Wrong username or password")
 
         return supabaseAuthClient.login(user.email, password)
+    }
+
+    fun findOAuthProfile(authUserId: UUID): User? {
+        return userRepository.findByAuthUserId(authUserId)
     }
 
     fun googleLogin(accessToken: String): User {
@@ -129,5 +133,9 @@ class AuthService(
         val user = userRepository.findByAuthUserId(authUserId)
             ?: throw IllegalStateException("User was not found after GitHub profile creation.")
         return GitHubProfileResult(user, created = true)
+
+
     }
+
+
 }

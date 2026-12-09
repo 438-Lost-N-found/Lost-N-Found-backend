@@ -19,6 +19,7 @@ import org.springframework.security.web.SecurityFilterChain
 import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.CorsConfigurationSource
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm
 
 @Configuration
 class SecurityConfig {
@@ -28,6 +29,7 @@ class SecurityConfig {
         val issuer = "${supabaseUrl.trimEnd('/')}/auth/v1"
         val decoder = NimbusJwtDecoder
             .withJwkSetUri("$issuer/.well-known/jwks.json")
+            .jwsAlgorithm(SignatureAlgorithm.ES256)
             .build()
 
         val audienceValidator = OAuth2TokenValidator<Jwt> { jwt ->
