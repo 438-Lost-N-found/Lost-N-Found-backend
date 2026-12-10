@@ -1684,3 +1684,117 @@ https://github.com/438-Lost-N-found/Lost-N-Found-backend
 Lost Item Listing API issue:
 
 https://github.com/438-Lost-N-found/Lost-N-Found-backend/issues/4
+
+## Listing Image Upload API
+
+The Lost & Found backend supports uploading and retrieving images for both LOST and FOUND listings using Supabase Storage.
+
+### Features
+
+- Authenticated image uploads.
+- Only listing owners can upload photos to their listings.
+- Up to five photos per listing.
+- Maximum file size of 5 MB per image.
+- Supported formats: JPEG, PNG, and WebP.
+- File signature and content type validation.
+- Private Supabase Storage bucket.
+- Temporary signed URLs for image retrieval.
+- Persistent photo metadata in PostgreSQL.
+- Automatic cover photo assignment.
+
+### API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/v1/items` | Create a LOST or FOUND listing |
+| POST | `/api/v1/items/{id}/photos` | Upload a photo to an existing listing |
+| GET | `/api/v1/items/{id}/photos` | Retrieve listing photos |
+
+All endpoints require authentication.
+
+The photo upload endpoint accepts multipart form data using the field name `file`.
+
+A successful upload returns HTTP 201 Created with the photo ID, listing ID, signed image URL, content type, file size, display order, cover photo status, and creation timestamp.
+
+### Supabase Storage Configuration
+
+Create a private Supabase Storage bucket named `listing-images` with the following configuration:
+
+- Public access: Disabled
+- Maximum file size: 5 MB
+- Allowed MIME types: `image/jpeg`, `image/png`, `image/webp`
+
+Configure the following backend environment variables:
+
+```properties
+SUPABASE_STORAGE_BUCKET=listing-images
+SUPABASE_SERVICE_ROLE_KEY=<supabase-service-role-key>
+```
+
+The service role key must remain server-side and must never be committed to Git or exposed to the frontend.
+
+Signed image URLs expire after 3,600 seconds.
+
+### Database Migration
+
+Apply the following migration before using the image upload endpoints:
+
+```text
+database/migrations/005_add_listing_photos.sql
+```
+
+The migration creates the `listing_photos` table, which stores:
+
+- Photo ID
+- Associated listing ID
+- Storage object path
+- Content type
+- File size
+- Display order
+- Creation timestamp
+
+The migration also enables row-level security and restricts direct access by anonymous and authenticated Supabase client roles.
+
+### Testing
+
+Run the backend automated tests:
+
+```bash
+./gradlew test
+```
+
+On Windows:
+
+```powershell
+.\gradlew.bat test
+```
+
+Image-specific automated tests include:
+
+- `ImageValidationServiceTest.java` — 34 tests
+- `ListingPhotoPersistenceTest.java` — 42 tests
+
+### Manual Verification
+
+The following functionality was verified locally using the frontend, Spring Boot backend, and hosted Supabase services:
+
+- Authenticated listing creation.
+- Successful image upload with HTTP 201 Created.
+- Persistent photo metadata.
+- Signed image URL retrieval.
+- Homepage cover photo rendering.
+- Item details image rendering.
+- Listing creation with an image through the frontend.
+- Listing and image persistence after browser refresh.
+- Placeholder rendering for listings without photos.
+
+### Known Limitations
+
+- Advanced image decoding and metadata sanitization are not implemented.
+- Deleting listing metadata does not automatically remove the corresponding Storage objects.
+- Native Android image uploads and production deployment require additional verification.
+- Additional automated endpoint authorization and storage failure tests are recommended.
+
+### Related Frontend Issue
+
+[Issue #32 — Implement Lost and Found listing creation with image upload](https://github.com/438-Lost-N-found/Lost-N-Found-FrontEnd/issues/32)
