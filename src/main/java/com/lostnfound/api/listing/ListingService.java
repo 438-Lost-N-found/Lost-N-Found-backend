@@ -16,8 +16,26 @@ public class ListingService {
         this.listingRepository = listingRepository;
     }
 
+    // Existing LOST listing creation method.
+    // Preserved for backward compatibility.
     public ListingResponse createListing(
             CreateListingRequest request,
+            Long authenticatedUserId
+    ) {
+        CreateItemRequest itemRequest = new CreateItemRequest(
+                request.title(),
+                request.description(),
+                request.category(),
+                request.location(),
+                "LOST"
+        );
+
+        return createItem(itemRequest, authenticatedUserId);
+    }
+
+    // General listing creation supporting LOST and FOUND.
+    public ListingResponse createItem(
+            CreateItemRequest request,
             Long authenticatedUserId
     ) {
         if (authenticatedUserId == null) {
@@ -27,15 +45,27 @@ public class ListingService {
             );
         }
 
+        String listingType = request.listingType();
+
+        if (!"LOST".equals(listingType)
+                && !"FOUND".equals(listingType)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Listing type must be LOST or FOUND"
+            );
+        }
+
         Listing listing = new Listing(
                 authenticatedUserId,
                 request.title(),
                 request.description(),
                 request.category(),
-                request.location()
+                request.location(),
+                listingType
         );
 
         Listing savedListing = listingRepository.save(listing);
+
         return ListingResponse.fromEntity(savedListing);
     }
 
@@ -63,8 +93,11 @@ public class ListingService {
 
         return ListingResponse.fromEntity(listing);
     }
-    public List<ListingResponse> searchListings(String keyword, String type) {
 
+    public List<ListingResponse> searchListings(
+            String keyword,
+            String type
+    ) {
         String normalizedKeyword =
                 keyword == null || keyword.isBlank()
                         ? null

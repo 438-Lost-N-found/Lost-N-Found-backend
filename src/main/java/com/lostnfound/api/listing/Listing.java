@@ -7,6 +7,9 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+import org.hibernate.annotations.Generated;
+import org.hibernate.generator.EventType;
+
 import java.time.OffsetDateTime;
 
 @Entity
@@ -38,19 +41,58 @@ public class Listing {
     @Column(nullable = false, length = 20)
     private String status = "OPEN";
 
-    @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
+    @Generated(event = EventType.INSERT)
+    @Column(
+            name = "created_at",
+            nullable = false,
+            insertable = false,
+            updatable = false
+    )
     private OffsetDateTime createdAt;
 
     protected Listing() {
     }
 
-    public Listing(Long userId, String title, String description,
-                   String category, String location) {
+    // Existing constructor for backward compatibility.
+    public Listing(
+            Long userId,
+            String title,
+            String description,
+            String category,
+            String location
+    ) {
+        this(
+                userId,
+                title,
+                description,
+                category,
+                location,
+                "LOST"
+        );
+    }
+
+    // General constructor supporting LOST and FOUND listings.
+    public Listing(
+            Long userId,
+            String title,
+            String description,
+            String category,
+            String location,
+            String listingType
+    ) {
+        if (!"LOST".equals(listingType)
+                && !"FOUND".equals(listingType)) {
+            throw new IllegalArgumentException(
+                    "Listing type must be LOST or FOUND"
+            );
+        }
+
         this.userId = userId;
         this.title = title;
         this.description = description;
         this.category = category;
         this.location = location;
+        this.listingType = listingType;
     }
 
     public Long getId() {

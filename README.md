@@ -1,6 +1,10 @@
 # Lost & Found Backend
 
-Spring Boot backend for the Lost & Found application.
+Spring Boot backend for the Campus Lost & Found application.
+
+The backend provides authenticated listing creation, listing retrieval,
+keyword search, listing type filtering, user authentication, and
+administrative role management.
 
 ## Development
 
@@ -10,7 +14,9 @@ Spring Boot backend for the Lost & Found application.
 
 ## Supabase PostgreSQL
 
-The backend uses Spring Data JPA and the PostgreSQL JDBC driver. At startup, set these environment variables to connect to the existing Supabase database:
+The backend uses Spring Data JPA and the PostgreSQL JDBC driver.
+At startup, set these environment variables to connect to the
+existing Supabase database:
 
 | Variable | Value |
 |---|---|
@@ -18,7 +24,11 @@ The backend uses Spring Data JPA and the PostgreSQL JDBC driver. At startup, set
 | `SUPABASE_DB_USERNAME` | Database username from the Supabase connection details |
 | `SUPABASE_DB_PASSWORD` | Database password from the Supabase connection details |
 
-For local development, create a private `.env` file in the repository root by copying `.env.example`, then replace the placeholder values with the connection details from Supabase. Spring Boot imports this file automatically when the app starts:
+For local development, create a private `.env` file in the
+repository root by copying `.env.example`, then replace the
+placeholder values with the connection details from Supabase.
+
+Spring Boot imports this file automatically when the app starts:
 
 ```powershell
 Copy-Item .env.example .env
@@ -26,15 +36,28 @@ Copy-Item .env.example .env
 .\gradlew.bat bootRun
 ```
 
-Use the database connection details from Supabase; do not use a Supabase API key as the database password.
+Use the database connection details from Supabase; do not use
+a Supabase API key as the database password.
 
-Keep credentials in environment variables or a local secret manager, and never commit them. `.env` is ignored by Git.
+Keep credentials in environment variables or a local secret
+manager, and never commit them. `.env` is ignored by Git.
 
-Existing Windows environment variables with the same names take precedence over values in `.env`. Remove any stale `SUPABASE_JDBC_URL`, `SUPABASE_DB_USERNAME`, and `SUPABASE_DB_PASSWORD` variables from Windows and open a fresh terminal if the app still appears to use old values.
+Existing Windows environment variables with the same names take
+precedence over values in `.env`.
 
-### Local Compose startup
+Remove any stale `SUPABASE_JDBC_URL`, `SUPABASE_DB_USERNAME`,
+and `SUPABASE_DB_PASSWORD` variables from Windows and open a
+fresh terminal if the app still appears to use old values.
 
-For a local PostgreSQL database initialized with both schema migrations, copy `.env.example` to `.env`, choose a local database password, and set `SUPABASE_URL` and `SUPABASE_ANON_KEY` to your Supabase project values. Keep real credentials only in your ignored local `.env`; do not commit it.
+### Local Compose Startup
+
+For a local PostgreSQL database initialized with the configured
+schema migrations, copy `.env.example` to `.env`, choose a local
+database password, and set `SUPABASE_URL` and `SUPABASE_ANON_KEY`
+to your Supabase project values.
+
+Keep real credentials only in your ignored local `.env`;
+do not commit it.
 
 Start the database and API from the repository root:
 
@@ -46,13 +69,36 @@ docker compose ps
 Invoke-RestMethod http://localhost:8080/actuator/health
 ```
 
-The health endpoint should return `{"status":"UP"}` once the API is ready. PostgreSQL runs the numbered migrations in order when its data directory is first initialized; changing migration mounts does not rerun them on an already-initialized database. Do not use `docker compose down -v` if you need to preserve local database data.
+The health endpoint should return:
 
-Hibernate schema generation and SQL initialization are disabled so application startup does not create, update, or otherwise alter the existing tables.
+```json
+{
+  "status": "UP"
+}
+```
 
-The normal context test uses an in-memory H2 database and does not require Supabase credentials.
+PostgreSQL runs the numbered migrations in order when its data
+directory is first initialized.
 
-To check that the backend's Supabase connection can see the existing `public.users`, `public.listings`, and `public.claims` tables, run this opt-in, read-only integration test from the repository root with `.env` present:
+Changing migration mounts does not rerun them on an
+already-initialized database.
+
+Do not use `docker compose down -v` if you need to preserve
+local database data.
+
+Hibernate schema generation and SQL initialization are disabled
+so application startup does not create, update, or otherwise
+alter the existing tables.
+
+The normal context test uses an in-memory H2 database and does
+not require Supabase credentials.
+
+### Supabase Database Connection Testing
+
+To check that the backend's Supabase connection can see the
+existing `public.users`, `public.listings`, and `public.claims`
+tables, run this opt-in, read-only integration test from the
+repository root with `.env` present:
 
 ```powershell
 $env:SUPABASE_INTEGRATION_TESTS = "true"
@@ -60,15 +106,271 @@ $env:SUPABASE_INTEGRATION_TESTS = "true"
 Remove-Item Env:SUPABASE_INTEGRATION_TESTS
 ```
 
-The test uses the Spring Boot datasource configured from `.env` and is skipped unless `SUPABASE_INTEGRATION_TESTS` is set to `true`.
+The test uses the Spring Boot datasource configured from `.env`
+and is skipped unless `SUPABASE_INTEGRATION_TESTS` is set to `true`.
+
+---
+
+## General Listing Creation API
+
+The General Listing Creation API allows authenticated users
+to create both LOST and FOUND listings using a single endpoint.
+
+The API uses Spring Boot, Spring Data JPA, and PostgreSQL to
+manage listing information.
+
+The existing lost-item endpoints remain available for
+backward compatibility.
+
+### API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/v1/items` | Create a LOST or FOUND listing |
+| GET | `/api/v1/items` | Retrieve and search listings |
+| POST | `/api/v1/items/lost` | Legacy lost-item creation |
+| GET | `/api/v1/items/lost` | Retrieve all lost-item listings |
+| GET | `/api/v1/items/lost/{id}` | Retrieve a lost-item listing by ID |
+
+### Authentication
+
+A valid Supabase access token is required to create a listing.
+
+Include the following HTTP headers:
+
+```http
+Authorization: Bearer <SUPABASE_ACCESS_TOKEN>
+Content-Type: application/json
+```
+
+Both regular users and administrators can create listings.
+
+The backend extracts the Supabase user UUID from the validated
+JWT and uses it to look up the corresponding numeric user ID
+in the PostgreSQL `users` table.
+
+The frontend must not provide a `userId` in the request body.
+
+Listing ownership is determined by the authenticated user,
+not by client-provided ownership information.
+
+### 1. Create a LOST Listing
+
+**Endpoint:**
+
+`POST /api/v1/items`
+
+Creates a new lost-item listing for the authenticated user.
+
+**Example request body:**
+
+```json
+{
+  "title": "Lost Backpack",
+  "description": "Black backpack left near the library.",
+  "category": "Bags",
+  "location": "Library",
+  "listingType": "LOST"
+}
+```
+
+**Expected successful response:**
+
+`201 Created`
+
+```json
+{
+  "id": 10,
+  "userId": 1,
+  "title": "Lost Backpack",
+  "description": "Black backpack left near the library.",
+  "category": "Bags",
+  "location": "Library",
+  "listingType": "LOST",
+  "status": "OPEN",
+  "createdAt": "2026-12-10T01:53:17.782495Z"
+}
+```
+
+### 2. Create a FOUND Listing
+
+**Endpoint:**
+
+`POST /api/v1/items`
+
+Creates a new found-item listing for the authenticated user.
+
+**Example request body:**
+
+```json
+{
+  "title": "Found Water Bottle",
+  "description": "Blue water bottle found near the student center.",
+  "category": "Accessories",
+  "location": "Student Center",
+  "listingType": "FOUND"
+}
+```
+
+**Expected successful response:**
+
+`201 Created`
+
+```json
+{
+  "id": 11,
+  "userId": 1,
+  "title": "Found Water Bottle",
+  "description": "Blue water bottle found near the student center.",
+  "category": "Accessories",
+  "location": "Student Center",
+  "listingType": "FOUND",
+  "status": "OPEN",
+  "createdAt": "2026-12-10T01:53:18.446926Z"
+}
+```
+
+The response examples are illustrative.
+
+Actual listing IDs, ownership, and timestamps are determined
+by the backend and database.
+
+### Request Validation
+
+The API uses Jakarta Bean Validation to validate incoming
+listing creation requests.
+
+| Field | Validation |
+|---|---|
+| `title` | Required, not blank, maximum 150 characters |
+| `description` | Required, not blank |
+| `category` | Optional, maximum 50 characters |
+| `location` | Optional, maximum 255 characters |
+| `listingType` | Required, exactly `LOST` or `FOUND` |
+
+Listing types are case-sensitive during creation.
+
+Missing, blank, lowercase, or unsupported listing types
+are rejected.
+
+Validation is implemented using `@Valid`, `@NotBlank`,
+`@Size`, and `@Pattern`.
+
+Invalid request data returns:
+
+`400 Bad Request`
+
+### HTTP Responses
+
+| HTTP Status | Description |
+|---|---|
+| `201 Created` | Listing successfully created |
+| `400 Bad Request` | Invalid or missing required request fields |
+| `401 Unauthorized` | Missing or invalid authentication, or unregistered authenticated user |
+
+### Listing Ownership and Persistence
+
+- Listing ownership is determined by the authenticated user's database ID.
+- The client cannot override listing ownership.
+- Both LOST and FOUND listings are persisted in PostgreSQL.
+- Newly created listings receive the `OPEN` status.
+- Listing IDs are generated by the database.
+- Creation timestamps are generated by the database.
+- Creation timestamps are returned immediately in successful POST responses.
+- Newly created listings can be retrieved through the existing listing search endpoint.
+- No additional database migrations are required for basic listing creation.
+
+### Backward Compatibility
+
+The existing lost-item creation endpoint remains supported:
+
+`POST /api/v1/items/lost`
+
+Existing clients can continue creating LOST listings without
+providing a `listingType` field.
+
+The legacy creation method delegates to the general listing
+creation service using the `LOST` listing type.
+
+Existing lost-item retrieval and search functionality
+remains unchanged.
+
+---
+
+## Listing Search and Filtering API
+
+The listing search endpoint allows authenticated users to
+retrieve both LOST and FOUND listings.
+
+### Retrieve All Listings
+
+```http
+GET /api/v1/items
+Authorization: Bearer <SUPABASE_ACCESS_TOKEN>
+```
+
+Listings are ordered by creation date, newest first.
+
+### Filter LOST Listings
+
+```http
+GET /api/v1/items?type=LOST
+```
+
+### Filter FOUND Listings
+
+```http
+GET /api/v1/items?type=FOUND
+```
+
+### Search by Keyword
+
+```http
+GET /api/v1/items?keyword=backpack
+```
+
+Keyword search matches listing titles and descriptions
+without case sensitivity.
+
+### Combine Keyword Search and Listing Type
+
+```http
+GET /api/v1/items?keyword=backpack&type=LOST
+```
+
+### Query Parameters
+
+| Parameter | Description |
+|---|---|
+| `keyword` | Optional keyword matching title or description |
+| `type` | Optional LOST or FOUND listing type |
+
+The search service normalizes listing type filters and
+rejects unsupported listing types.
+
+### HTTP Responses
+
+| HTTP Status | Description |
+|---|---|
+| `200 OK` | Listings retrieved successfully |
+| `400 Bad Request` | Invalid listing type filter |
+| `401 Unauthorized` | Missing or invalid authentication |
+
+If no matching listings exist, the endpoint returns an
+empty JSON array:
+
+```json
+[]
+```
 
 ---
 
 ## Lost Item Listing API
 
-The Lost Item Listing API allows students to create and retrieve lost-item listings on campus.
+The Lost Item Listing API allows students to create and
+retrieve lost-item listings on campus.
 
-The API uses Spring Boot, Spring Data JPA, and PostgreSQL to manage listing information.
+These endpoints remain available for backward compatibility.
 
 ### API Endpoints
 
@@ -88,9 +390,11 @@ Creates a new lost-item listing for the authenticated student.
 
 **Authentication:**
 
-The endpoint is designed to require a valid Supabase JWT.
+The endpoint requires a valid Supabase JWT.
 
-The backend extracts the Supabase user UUID from the validated JWT and uses it to look up the corresponding numeric user ID in the PostgreSQL `users` table.
+The backend extracts the Supabase user UUID from the validated
+JWT and uses it to look up the corresponding numeric user ID
+in the PostgreSQL `users` table.
 
 The frontend must not provide a `userId` in the request body.
 
@@ -109,8 +413,6 @@ The frontend must not provide a `userId` in the request body.
 
 `201 Created`
 
-Example response:
-
 ```json
 {
   "id": 10,
@@ -125,13 +427,18 @@ Example response:
 }
 ```
 
-The response above is illustrative. Actual IDs and timestamps are generated by the database.
+The response above is illustrative.
+
+Actual IDs and timestamps are generated by the database.
 
 **Implementation status:**
 
-The POST controller method and listing creation service are implemented.
+The POST controller method, listing creation service,
+Supabase JWT verification, and authenticated-user lookup
+are implemented.
 
-Full functionality depends on completing Supabase JWT verification and the authenticated-user lookup implementation.
+The legacy endpoint delegates to the general listing creation
+service using the LOST listing type.
 
 ### 2. Retrieve All Lost Item Listings
 
@@ -165,7 +472,8 @@ Example response:
 ]
 ```
 
-If no lost-item listings exist, the endpoint returns an empty JSON array.
+If no lost-item listings exist, the endpoint returns an
+empty JSON array.
 
 ### 3. Retrieve a Lost Item Listing by ID
 
@@ -185,7 +493,8 @@ Retrieves an individual lost-item listing using its database ID.
 
 Returns the requested listing as a JSON object.
 
-If the listing does not exist or its type is not `LOST`, the API returns:
+If the listing does not exist or its type is not `LOST`,
+the API returns:
 
 `404 Not Found`
 
@@ -193,7 +502,10 @@ If the listing does not exist or its type is not `LOST`, the API returns:
 
 ## Request Validation
 
-The API uses Jakarta Bean Validation to validate incoming listing requests.
+The API uses Jakarta Bean Validation to validate incoming
+listing requests.
+
+### Legacy Lost Listing Request
 
 | Field | Validation |
 |---|---|
@@ -202,11 +514,22 @@ The API uses Jakarta Bean Validation to validate incoming listing requests.
 | `category` | Optional, maximum 50 characters |
 | `location` | Optional, maximum 255 characters |
 
-Invalid request data should result in:
+### General Listing Creation Request
+
+| Field | Validation |
+|---|---|
+| `title` | Required, not blank, maximum 150 characters |
+| `description` | Required, not blank |
+| `category` | Optional, maximum 50 characters |
+| `location` | Optional, maximum 255 characters |
+| `listingType` | Required, exactly LOST or FOUND |
+
+Invalid request data returns:
 
 `400 Bad Request`
 
-Validation is implemented using `@Valid`, `@NotBlank`, and `@Size`.
+Validation is implemented using `@Valid`, `@NotBlank`,
+`@Size`, and `@Pattern`.
 
 ---
 
@@ -220,19 +543,34 @@ The listing API uses standard HTTP status codes.
 | `201 Created` | Listing created successfully |
 | `400 Bad Request` | Invalid listing request |
 | `401 Unauthorized` | Missing or invalid authentication |
+| `403 Forbidden` | Authenticated user lacks required privileges |
 | `404 Not Found` | Requested lost-item listing does not exist |
 
-Authentication-related responses describe the intended behavior pending full Spring Security integration.
+Authentication is enforced through Spring Security and
+Supabase JWT validation.
 
 ---
 
 ## Authentication Integration
 
-The backend validates Supabase access-token signatures using the project's JWKS endpoint and checks the issuer, expiration, and `authenticated` audience. The Supabase project URL is configured with `SUPABASE_URL`. GitHub OAuth itself is configured in the Supabase dashboard; do not put the GitHub OAuth client secret in this backend.
+The backend validates Supabase access-token signatures using
+the project's JWKS endpoint and checks the issuer, expiration,
+and `authenticated` audience.
 
-Set `CORS_ALLOWED_ORIGINS` to a comma-separated list of the frontend origins allowed to call the API. It defaults to `http://localhost:8081` for the existing local setup.
+The Supabase project URL is configured with `SUPABASE_URL`.
 
-After a user completes GitHub sign-in through Supabase, the frontend should send the Supabase access token to the protected profile endpoint with a username:
+GitHub OAuth itself is configured in the Supabase dashboard;
+do not put the GitHub OAuth client secret in this backend.
+
+Set `CORS_ALLOWED_ORIGINS` to a comma-separated list of the
+frontend origins allowed to call the API.
+
+It defaults to `http://localhost:8081` for the existing
+local setup.
+
+After a user completes GitHub sign-in through Supabase, the
+frontend should send the Supabase access token to the
+protected profile endpoint with a username:
 
 ```http
 POST /api/auth/profile
@@ -240,31 +578,62 @@ Authorization: Bearer <SUPABASE_ACCESS_TOKEN>
 Content-Type: application/json
 ```
 
-```http
-{"username":"octocat"}
+```json
+{
+  "username": "octocat"
+}
 ```
 
-The backend takes the Supabase user UUID and email from the validated JWT, creates a local `public.users` row with `oauth_provider = 'github'`, and returns the existing row for repeated requests. Usernames must be unique and at most 50 characters. A token without an email claim cannot create a profile; configure Supabase/GitHub to return an email for these users. The endpoint does not accept an email or user ID from the request body.
+The backend takes the Supabase user UUID and email from the
+validated JWT, creates a local `public.users` row with
+`oauth_provider = 'github'`, and returns the existing row
+for repeated requests.
 
-The endpoint responds with `201 Created` for a new profile, `200 OK` when returning an existing profile, `409 Conflict` if the username or email is already in use, and `401 Unauthorized` for missing or invalid tokens.
+Usernames must be unique and at most 50 characters.
 
-Use the returned local user ID through the backend's existing user lookup for listing ownership. The browser must send the Supabase access token—not a GitHub access token—to protected backend endpoints.
+A token without an email claim cannot create a profile;
+configure Supabase/GitHub to return an email for these users.
 
-The users table must have the `auth_user_id` column and its unique index from `database/migrations/002_add_username_auth.sql`.
+The endpoint does not accept an email or user ID from the
+request body.
+
+The endpoint responds with:
+
+| HTTP Status | Description |
+|---|---|
+| `201 Created` | New profile created |
+| `200 OK` | Existing profile returned |
+| `409 Conflict` | Username or email is already in use |
+| `401 Unauthorized` | Missing or invalid authentication token |
+
+Use the returned local user ID through the backend's existing
+user lookup for listing ownership.
+
+The browser must send the Supabase access token, not a GitHub
+access token, to protected backend endpoints.
+
+The users table must have the `auth_user_id` column and its
+unique index from:
+
+`database/migrations/002_add_username_auth.sql`
 
 ---
 
 ## Testing
 
-The project uses JUnit 5 and Mockito for automated unit testing.
+The project uses JUnit 5, Mockito, Spring MVC testing, and
+Spring Boot integration testing.
 
-Run all tests:
+Normal automated tests use an isolated H2 in-memory database
+and do not require live Supabase credentials.
+
+### Run All Tests
 
 ```powershell
 .\gradlew.bat clean test
 ```
 
-View the generated HTML test report:
+### View the Generated HTML Test Report
 
 ```powershell
 start build/reports/tests/test/index.html
@@ -274,49 +643,303 @@ start build/reports/tests/test/index.html
 
 `ListingServiceTest.java` verifies:
 
-- Creating a lost-item listing for an authenticated user
-- Rejecting listing creation without an authenticated user
-- Retrieving lost-item listings
-- Returning 404 when a listing does not exist
-- Retrieving an individual lost-item listing
-- Rejecting FOUND listings through the lost-item retrieval service
+- Creating a lost-item listing for an authenticated user.
+- Rejecting listing creation without an authenticated user.
+- Retrieving lost-item listings.
+- Returning 404 when a listing does not exist.
+- Retrieving an individual lost-item listing.
+- Rejecting FOUND listings through the lost-item retrieval service.
 
 ### Listing Controller Tests
 
 `ListingControllerTest.java` verifies:
 
-- Retrieving existing lost-item listings
-- Returning an empty list when no listings exist
-- Retrieving a listing by ID
-- Handling missing listings
-- Creating a listing with an authenticated user identity
-- Rejecting listing creation without authentication
-- Rejecting invalid Supabase user UUIDs
+- Retrieving existing lost-item listings.
+- Returning an empty list when no listings exist.
+- Retrieving a listing by ID.
+- Handling missing listings.
+- Creating a listing with an authenticated user identity.
+- Rejecting listing creation without authentication.
+- Rejecting invalid Supabase user UUIDs.
 
-### Test Results
+### General Listing Creation Tests
 
-The latest Gradle test run completed successfully.
+The general listing creation implementation introduces
+45 automated tests across four test classes.
 
-The project includes:
+| Test Class | Tests | Purpose |
+|---|---:|---|
+| `ItemCreationServiceTest.java` | 10 | Listing creation, ownership, validation, and backward compatibility |
+| `ItemCreationControllerTest.java` | 7 | Authentication and controller behavior |
+| `ItemCreationHttpTest.java` | 14 | HTTP request validation, authentication handling, and response codes |
+| `ItemCreationPersistenceTest.java` | 14 | Database persistence, listing types, ownership, and timestamps |
+| **Total** | **45** | |
 
-- 6 listing service unit tests
-- 7 listing controller unit tests
-- Spring Boot application-context testing
-- An optional Supabase database connection test
+The service and controller tests use mocked dependencies.
 
-The controller unit tests call Java methods directly. They do not yet verify actual HTTP routing, Spring Security authorization, or request validation through HTTP.
+The HTTP tests use standalone MockMvc to verify controller
+request handling, validation, and response codes.
 
-The application-context tests use a test-only mock of `AuthenticatedUserLookup` until the real implementation is available.
+The standalone HTTP tests do not independently verify real
+JWT signatures or the complete Spring Security filter chain.
+
+The persistence tests use an isolated H2 database configured
+in PostgreSQL compatibility mode.
+
+Live Supabase authentication and PostgreSQL behavior were
+verified separately through manual integration testing.
+
+### General Listing Creation Service Tests
+
+`ItemCreationServiceTest.java` verifies:
+
+- Creating LOST listings.
+- Creating FOUND listings.
+- Persisting the correct listing type and authenticated owner.
+- Rejecting unauthenticated listing creation.
+- Rejecting invalid listing types.
+- Rejecting missing listing types.
+- Rejecting blank listing types.
+- Rejecting lowercase listing types.
+- Allowing optional category and location fields.
+- Preserving legacy LOST listing creation.
+
+Run the service tests:
+
+```powershell
+.\gradlew.bat test --tests "com.lostnfound.api.listing.ItemCreationServiceTest"
+```
+
+### General Listing Creation Controller Tests
+
+`ItemCreationControllerTest.java` verifies:
+
+- Creating LOST listings for authenticated users.
+- Creating FOUND listings for authenticated users.
+- Rejecting missing authentication.
+- Rejecting missing JWT subjects.
+- Rejecting blank JWT subjects.
+- Rejecting invalid Supabase user UUIDs.
+- Rejecting unregistered authenticated users.
+
+Run the controller tests:
+
+```powershell
+.\gradlew.bat test --tests "com.lostnfound.api.listing.ItemCreationControllerTest"
+```
+
+### General Listing Creation HTTP Tests
+
+`ItemCreationHttpTest.java` contains 14 automated tests
+covering HTTP request handling and validation.
+
+The tests verify successful listing creation and rejection
+of invalid or unauthenticated requests.
+
+Run the HTTP tests:
+
+```powershell
+.\gradlew.bat test --tests "com.lostnfound.api.listing.ItemCreationHttpTest"
+```
+
+### General Listing Creation Persistence Tests
+
+`ItemCreationPersistenceTest.java` verifies:
+
+- Persisting LOST listings.
+- Persisting FOUND listings.
+- Persisting authenticated listing ownership.
+- Persisting multiple listing types.
+- Retrieving newly created LOST listings through search.
+- Retrieving newly created FOUND listings through search.
+- Filtering newly created listings by type.
+- Persisting listings without optional fields.
+- Preventing invalid listing requests from creating database records.
+- Preventing unauthenticated creation from creating database records.
+- Preserving legacy LOST listing persistence.
+- Returning generated timestamps for LOST creation.
+- Returning generated timestamps for FOUND creation.
+- Returning generated timestamps for legacy LOST creation.
+
+Run the persistence tests:
+
+```powershell
+.\gradlew.bat test --tests "com.lostnfound.api.listing.ItemCreationPersistenceTest"
+```
+
+### Run All General Listing Creation Tests
+
+```powershell
+.\gradlew.bat test --tests "com.lostnfound.api.listing.ItemCreation*"
+```
+
+### Run All Listing-Related Tests
+
+```powershell
+.\gradlew.bat test --tests "com.lostnfound.api.listing.*"
+```
+
+### General Listing Creation Test Results
+
+All 45 new automated tests passed successfully.
+
+| Metric | Result |
+|---|---:|
+| Total tests | 45 |
+| Passed | 45 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 0 |
+
+### Full Backend Regression Test Results
+
+The full backend regression suite was executed on
+December 9, 2026, using:
+
+```powershell
+.\gradlew.bat test
+```
+
+Results:
+
+| Metric | Result |
+|---|---:|
+| Total tests | 150 |
+| Passed | 149 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 1 |
+| Build status | SUCCESSFUL |
+
+The skipped test is `SupabaseDatabaseConnectionTests`,
+which is an optional live database connection test.
+
+All executed tests passed successfully.
+
+### Retrieve Test Totals Using PowerShell
+
+Run the following from the backend repository root:
+
+```powershell
+$results = Get-ChildItem build/test-results/test/TEST-*.xml |
+    ForEach-Object {
+        ([xml](Get-Content $_.FullName -Raw)).testsuite
+    }
+
+[PSCustomObject]@{
+    Tests    = ($results | ForEach-Object { [int]$_.tests } | Measure-Object -Sum).Sum
+    Failures = ($results | ForEach-Object { [int]$_.failures } | Measure-Object -Sum).Sum
+    Errors   = ($results | ForEach-Object { [int]$_.errors } | Measure-Object -Sum).Sum
+    Skipped  = ($results | ForEach-Object { [int]$_.skipped } | Measure-Object -Sum).Sum
+}
+```
+
+Expected results for the December 9 regression run:
+
+```text
+Tests Failures Errors Skipped
+----- -------- ------ -------
+  150        0      0       1
+```
+
+---
+
+## Live Supabase Listing Creation Verification
+
+The general listing creation API was manually verified using
+a locally running backend connected to the team's Supabase
+PostgreSQL database.
+
+The manual verification used a valid Supabase access token
+belonging to a regular USER account.
+
+### Manual Verification Results
+
+| Verification | Result |
+|---|---|
+| Backend health endpoint | PASS - 200 |
+| Unauthenticated listing creation | PASS - 401 |
+| Authenticated listing retrieval | PASS - 200 |
+| Invalid listing type | PASS - 400 |
+| Create LOST listing | PASS - 201 |
+| Create FOUND listing | PASS - 201 |
+| Correct authenticated ownership | PASS |
+| Regular USER account can create listings | PASS |
+| Unique database-generated listing IDs | PASS |
+| Correct LOST listing type | PASS |
+| Correct FOUND listing type | PASS |
+| Default OPEN status | PASS |
+| PostgreSQL persistence | PASS |
+| Retrieve newly created listings | PASS |
+| Non-null creation timestamps | PASS |
+| Response and persisted timestamps match | PASS |
+| Temporary test record cleanup | PASS |
+
+The manually created listings were verified through both
+the REST API and the Supabase SQL Editor.
+
+All temporary records created during manual verification
+were removed from the database.
+
+The cleanup was verified by querying the listing search
+endpoint and confirming that no temporary records remained.
+
+### Creation Timestamp Verification
+
+During initial live testing, PostgreSQL successfully generated
+and stored creation timestamps, but the immediate POST response
+returned a null `createdAt` value.
+
+The `Listing.java` entity mapping was updated so Hibernate
+retrieves the database-generated timestamp after insertion.
+
+The entity uses:
+
+```java
+@Generated(event = EventType.INSERT)
+@Column(
+    name = "created_at",
+    nullable = false,
+    insertable = false,
+    updatable = false
+)
+private OffsetDateTime createdAt;
+```
+
+Three persistence regression tests verify timestamp generation
+for:
+
+- General LOST listing creation.
+- General FOUND listing creation.
+- Legacy LOST listing creation.
+
+The corrected implementation was verified against both H2
+and the live Supabase PostgreSQL database.
+
+Both LOST and FOUND creation requests returned `201 Created`
+with non-null creation timestamps.
+
+The timestamps returned in the creation responses exactly
+matched the timestamps returned when retrieving the
+persisted listings.
+
+No additional database migration was required.
 
 ### Remaining Integration Testing
 
-Before the listing API is considered complete, the team must:
+Authenticated listing creation, HTTP request validation,
+and PostgreSQL persistence have been verified.
 
-- Integrate the real Supabase JWT validation and user lookup.
-- Verify authenticated POST requests.
-- Verify invalid HTTP requests return appropriate status codes.
-- Test listing creation and retrieval against PostgreSQL.
-- Confirm the API works with the frontend application.
+Remaining implementation and integration tasks:
+
+- Integrate the general listing creation API with the frontend.
+- Implement image upload and storage.
+- Associate uploaded images with listings.
+- Implement secure image access and ownership validation.
+- Implement frontend LOST and FOUND listing creation forms.
+- Implement frontend image selection and preview.
+- Display listing images on the homepage and item details screen.
+- Verify listing creation through the deployed application.
 
 ---
 
@@ -330,10 +953,13 @@ The listing API implementation is located in:
 |---|---|
 | `Listing.java` | JPA entity mapped to the listings table |
 | `ListingRepository.java` | Database access using Spring Data JPA |
-| `CreateListingRequest.java` | Request DTO and validation |
+| `CreateListingRequest.java` | Legacy LOST request DTO and validation |
+| `CreateItemRequest.java` | General LOST and FOUND request DTO and validation |
 | `ListingResponse.java` | API response DTO |
-| `ListingService.java` | Business logic for creating and retrieving listings |
-| `ListingController.java` | REST API endpoints |
+| `ListingService.java` | Business logic for listing creation and retrieval |
+| `ListingController.java` | Legacy lost-item REST endpoints |
+| `ItemCreationController.java` | General LOST and FOUND creation endpoint |
+| `ItemSearchController.java` | Listing search and filtering endpoint |
 | `AuthenticatedUserLookup.java` | Contract for resolving authenticated users |
 
 The associated tests are located in:
@@ -344,7 +970,9 @@ The associated tests are located in:
 
 ## Admin Role Management API
 
-The Admin Role Management API allows authorized administrators to revoke another user's administrative privileges and verify access to administrative resources.
+The Admin Role Management API allows authorized administrators
+to revoke another user's administrative privileges and verify
+access to administrative resources.
 
 ### User Roles
 
@@ -355,20 +983,29 @@ The backend supports two user roles:
 | `USER` | Standard authenticated user |
 | `ADMIN` | User authorized to access administrative resources |
 
-User roles are stored in the `role` column of the PostgreSQL `public.users` table. New users receive the `USER` role by default.
+User roles are stored in the `role` column of the PostgreSQL
+`public.users` table.
 
-The following database migrations establish role management and database permissions:
+New users receive the `USER` role by default.
+
+The following database migrations establish role management
+and database permissions:
 
 - `003_add_user_roles.sql`
 - `004_secure_users_permissions.sql`
 
 ### Admin Authorization
 
-Administrative endpoints under `/api/v1/admin/**` require a valid Supabase JWT and the `ADMIN` role.
+Administrative endpoints under `/api/v1/admin/**` require a
+valid Supabase JWT and the `ADMIN` role.
 
-The backend determines administrative privileges using the user's current database role rather than relying on a role stored in the JWT.
+The backend determines administrative privileges using the
+user's current database role rather than relying on a role
+stored in the JWT.
 
-This allows administrative privileges to be revoked without requiring the affected user to sign out or obtain a new authentication token.
+This allows administrative privileges to be revoked without
+requiring the affected user to sign out or obtain a new
+authentication token.
 
 ### API Endpoints
 
@@ -417,7 +1054,9 @@ Invoke-RestMethod `
     }
 ```
 
-Use designated test accounts when testing role revocation. Do not commit real authentication tokens or credentials.
+Use designated test accounts when testing role revocation.
+
+Do not commit real authentication tokens or credentials.
 
 **Expected successful response:**
 
@@ -431,7 +1070,8 @@ Use designated test accounts when testing role revocation. Do not commit real au
 }
 ```
 
-The response does not expose the target user's email address, authentication UUID, or other account information.
+The response does not expose the target user's email address,
+authentication UUID, or other account information.
 
 ### Revocation Behavior
 
@@ -439,11 +1079,13 @@ The response does not expose the target user's email address, authentication UUI
 - Existing account information is preserved.
 - The target user remains authenticated but no longer has administrative privileges.
 - Administrative authorization checks use the current database role.
-- Revocation is idempotent. Revoking a user who already has the `USER` role returns `200 OK` without performing an unnecessary database update.
-- A nonexistent target user returns `404 Not Found`.
+- Revocation is idempotent.
+- Revoking a user who already has the USER role returns 200 OK without performing an unnecessary database update.
+- A nonexistent target user returns 404 Not Found.
 - Unauthorized requests do not execute the revocation operation.
 
-The current implementation does not prevent administrators from revoking their own privileges or revoking the last administrator. Additional safeguards may be introduced in a future update.
+Use designated administrator test accounts and avoid revoking
+the last administrator.
 
 ### Admin Status Endpoint
 
@@ -451,14 +1093,16 @@ The current implementation does not prevent administrators from revoking their o
 
 `GET /api/v1/admin/status`
 
-Provides a read-only administrative resource that can be used to verify whether an authenticated user currently has administrative privileges.
+Provides a read-only administrative resource that can be used
+to verify whether an authenticated user currently has
+administrative privileges.
 
 The endpoint does not modify user information or database records.
 
 **Authentication:**
 
 - A valid Supabase JWT is required.
-- The requesting user must currently have the `ADMIN` role.
+- The requesting user must currently have the ADMIN role.
 - The backend checks the user's current database role on each administrative request.
 
 **Example request:**
@@ -501,25 +1145,35 @@ Invoke-RestMethod `
 | `401 Unauthorized` | Authentication token is missing or invalid |
 | `403 Forbidden` | Authenticated user does not have administrative privileges |
 
-A previously authorized administrator receives `403 Forbidden` after their role is revoked, even if they continue using the same valid JWT.
+A previously authorized administrator receives `403 Forbidden`
+after their role is revoked, even if they continue using
+the same valid JWT.
 
 ### Demonstrating Admin Access Revocation
 
-This demonstration verifies the behavior required by Issue #27: revoke a user's administrative role and demonstrate that subsequent administrative requests return `403 Forbidden`.
+This demonstration verifies the behavior required by Issue #27:
+revoke a user's administrative role and demonstrate that
+subsequent administrative requests return `403 Forbidden`.
 
 #### Prerequisites
 
 - A running backend connected to the intended test database.
 - Database migrations `003_add_user_roles.sql` and `004_secure_users_permissions.sql` applied.
-- Two designated test accounts with the `ADMIN` role.
+- Two designated test accounts with the ADMIN role.
 - A valid Supabase JWT for each test account.
 - The numeric database user ID of the administrator whose privileges will be revoked.
 
-Admin A performs the revocation. Admin B is the target of the revocation.
+Admin A performs the revocation.
 
-Use only authorized test accounts and an approved test environment. Do not revoke privileges from real administrators or the last administrator.
+Admin B is the target of the revocation.
 
-#### Step 1: Start the backend
+Use only authorized test accounts and an approved test
+environment.
+
+Do not revoke privileges from real administrators or the
+last administrator.
+
+#### Step 1: Start the Backend
 
 From the repository root:
 
@@ -541,7 +1195,7 @@ Expected response:
 }
 ```
 
-#### Step 2: Configure demonstration variables
+#### Step 2: Configure Demonstration Variables
 
 ```powershell
 $baseUrl = "http://localhost:8080"
@@ -550,11 +1204,15 @@ $adminBToken = "<ADMIN_B_SUPABASE_JWT>"
 $adminBId = 3
 ```
 
-Replace the placeholders with valid authentication tokens and the actual numeric database ID of Admin B.
+Replace the placeholders with valid authentication tokens
+and the actual numeric database ID of Admin B.
 
-Keep authentication tokens private. Do not commit tokens or include them in screenshots, reports, or shared terminal logs.
+Keep authentication tokens private.
 
-#### Step 3: Verify Admin B has administrative access
+Do not commit tokens or include them in screenshots,
+reports, or shared terminal logs.
+
+#### Step 3: Verify Admin B Has Administrative Access
 
 ```powershell
 Invoke-RestMethod `
@@ -578,7 +1236,7 @@ Expected response:
 }
 ```
 
-#### Step 4: Admin A revokes Admin B's privileges
+#### Step 4: Admin A Revokes Admin B's Privileges
 
 ```powershell
 Invoke-RestMethod `
@@ -603,7 +1261,7 @@ Example response:
 }
 ```
 
-#### Step 5: Admin B retries using the same JWT
+#### Step 5: Admin B Retries Using the Same JWT
 
 Do not sign in again or refresh Admin B's authentication token.
 
@@ -633,9 +1291,11 @@ Expected output:
 HTTP Status: 403
 ```
 
-The authentication token remains valid, but the user's current database role no longer authorizes administrative access.
+The authentication token remains valid, but the user's
+current database role no longer authorizes administrative
+access.
 
-#### Step 6: Verify regular authenticated access remains available
+#### Step 6: Verify Regular Authenticated Access Remains Available
 
 Using the same token, request a regular authenticated resource:
 
@@ -657,9 +1317,11 @@ Expected output:
 HTTP Status: 200
 ```
 
-This demonstrates that revocation removes administrative privileges without disabling the user's account or ordinary authenticated access.
+This demonstrates that revocation removes administrative
+privileges without disabling the user's account or ordinary
+authenticated access.
 
-#### Step 7: Verify Admin A retains administrative access
+#### Step 7: Verify Admin A Retains Administrative Access
 
 ```powershell
 Invoke-RestMethod `
@@ -693,9 +1355,12 @@ Expected response:
 | 4 | User B | Access regular authenticated resource | `200 OK` |
 | 5 | Admin A | Access admin status endpoint | `200 OK` |
 
-To repeat the demonstration, an authorized database administrator must restore the designated test account's administrative role in the approved test environment.
+To repeat the demonstration, an authorized database
+administrator must restore the designated test account's
+administrative role in the approved test environment.
 
-The before-and-after administrative authorization sequence has been verified through automated HTTP integration tests. The live Supabase demonstration remains pending.
+The before-and-after administrative authorization sequence
+has been verified through automated HTTP integration tests.
 
 ### Admin API Error Handling
 
@@ -733,20 +1398,24 @@ The administrative security implementation is located in:
 
 ### Admin Role Revocation Testing
 
-The administrative role revocation implementation includes 20 automated tests across three test classes.
+The administrative role revocation implementation includes
+20 automated tests across three test classes.
 
 | Test Class | Number of Tests | Purpose |
-|---|---|---|
+|---|---:|---|
 | `AdminUserServiceTest.kt` | 5 | Business logic, idempotency, and missing-user handling |
 | `AdminRoleRevocationPersistenceTest.kt` | 8 | Database lookup, role persistence, and preservation of user information |
 | `AdminRoleRevocationHttpTest.kt` | 7 | HTTP routing, authentication, authorization, and response codes |
-| Total | 20 | |
+| **Total** | **20** | |
 
 The service tests use Mockito to verify business logic.
 
-The persistence tests use an isolated H2 in-memory database and the actual role migration to verify database updates.
+The persistence tests use an isolated H2 in-memory database
+and the actual role migration to verify database updates.
 
-The HTTP tests use Spring MVC and the application's Spring Security configuration with mocked JWT decoding and repository operations.
+The HTTP tests use Spring MVC and the application's Spring
+Security configuration with mocked JWT decoding and
+repository operations.
 
 Run the service tests:
 
@@ -776,20 +1445,29 @@ Run all admin role revocation tests together:
 
 All 20 targeted automated tests passed successfully.
 
-- Total tests: 20
-- Passed: 20
-- Failed: 0
-- Skipped: 0
+| Metric | Result |
+|---|---:|
+| Total tests | 20 |
+| Passed | 20 |
+| Failures | 0 |
+| Skipped | 0 |
 
 These tests do not require live Supabase credentials.
 
 ### Admin Access Revocation HTTP Integration Testing
 
-Issue #27 introduces `AdminAccessRevocationHttpTest.kt`, containing nine additional HTTP integration tests.
+Issue #27 introduces `AdminAccessRevocationHttpTest.kt`,
+containing nine additional HTTP integration tests.
 
-The test class verifies the actual administrative controllers, revocation service, authorization service, and Spring Security filter chain.
+The test class verifies the actual administrative controllers,
+revocation service, authorization service, and Spring
+Security filter chain.
 
-JWT decoding and repository operations are mocked. The mocked repository maintains the target user's current role so the tests can verify authorization changes following a revocation request.
+JWT decoding and repository operations are mocked.
+
+The mocked repository maintains the target user's current
+role so the tests can verify authorization changes following
+a revocation request.
 
 | Test Scenario | Expected Result |
 |---|---|
@@ -803,7 +1481,10 @@ JWT decoding and repository operations are mocked. The mocked repository maintai
 | Another administrator retains administrative access | `200 OK` |
 | Unauthenticated user accesses a regular authenticated resource | `401 Unauthorized` |
 
-The regular authenticated test endpoint is registered only within the test application context. It is not exposed as a production API endpoint.
+The regular authenticated test endpoint is registered only
+within the test application context.
+
+It is not exposed as a production API endpoint.
 
 Run the Issue #27 HTTP integration tests:
 
@@ -823,11 +1504,14 @@ All nine targeted HTTP integration tests passed successfully.
 | Errors | 0 |
 | Skipped | 0 |
 
-The tests confirm that administrative privileges are evaluated using the user's current role rather than relying exclusively on the original authentication token.
+The tests confirm that administrative privileges are evaluated
+using the user's current role rather than relying exclusively
+on the original authentication token.
 
 ### Combined Admin Feature Testing
 
-The revocation and admin access verification features introduce 29 automated tests across four test classes.
+The revocation and admin access verification features
+introduce 29 automated tests across four test classes.
 
 | Test Class | Tests |
 |---|---:|
@@ -835,7 +1519,7 @@ The revocation and admin access verification features introduce 29 automated tes
 | `AdminRoleRevocationPersistenceTest.kt` | 8 |
 | `AdminRoleRevocationHttpTest.kt` | 7 |
 | `AdminAccessRevocationHttpTest.kt` | 9 |
-| Total | 29 |
+| **Total** | **29** |
 
 Run all four test classes:
 
@@ -843,9 +1527,10 @@ Run all four test classes:
 .\gradlew.bat test --tests "com.lostnfound.api.user.AdminUserServiceTest" --tests "com.lostnfound.api.user.AdminRoleRevocationPersistenceTest" --tests "com.lostnfound.api.user.AdminRoleRevocationHttpTest" --tests "com.lostnfound.api.user.AdminAccessRevocationHttpTest"
 ```
 
-### Full Backend Regression Test Results
+### Historical Backend Regression Test Results
 
-The full backend regression suite was executed on December 7, 2026, using:
+The full backend regression suite was executed on
+December 7, 2026, using:
 
 ```powershell
 .\gradlew.bat clean test
@@ -862,25 +1547,38 @@ Results:
 | Skipped | 1 |
 | Build status | SUCCESSFUL |
 
-The skipped test is `SupabaseDatabaseConnectionTests`, which is an optional live database connection test.
+The skipped test is `SupabaseDatabaseConnectionTests`,
+which is an optional live database connection test.
 
 All executed tests passed successfully.
 
-### Remaining Admin Integration Verification
+These historical results precede the general listing creation
+implementation.
 
-The automated tests verify administrative authorization, role revocation, HTTP response codes, and preservation of regular authenticated access.
+The latest full regression results are documented in the
+Testing section.
 
-The remaining live verification tasks include:
+### Admin Integration Verification
+
+The automated tests verify administrative authorization,
+role revocation, HTTP response codes, and preservation
+of regular authenticated access.
+
+The live verification procedure includes:
 
 - Confirming that the required role migrations are applied to the intended Supabase database.
 - Preparing two authorized administrator test accounts.
 - Obtaining valid Supabase authentication tokens.
 - Running the before-and-after revocation demonstration against the running backend.
-- Confirming that the target administrator receives `403 Forbidden` using the same JWT after revocation.
+- Confirming that the target administrator receives 403 Forbidden using the same JWT after revocation.
 - Confirming that the target user retains access to regular authenticated resources.
 - Confirming that the other administrator retains administrative privileges.
 
-The automated HTTP tests use mocked JWT decoding and repository operations, while the persistence tests use H2. These tests do not replace live PostgreSQL and Supabase verification.
+The automated HTTP tests use mocked JWT decoding and
+repository operations, while the persistence tests use H2.
+
+These tests do not replace live PostgreSQL and Supabase
+verification.
 
 ### Related Admin Issues
 
@@ -890,15 +1588,99 @@ The automated HTTP tests use mocked JWT decoding and repository operations, whil
 
 ---
 
+## Deployment
+
+### Backend API
+
+The backend is hosted on Render.
+
+https://lost-n-found-api-db9e.onrender.com
+
+### Health Endpoint
+
+https://lost-n-found-api-db9e.onrender.com/actuator/health
+
+Expected response:
+
+```json
+{
+  "status": "UP"
+}
+```
+
+### Frontend Application
+
+The frontend application is hosted on Render.
+
+https://lost-n-found-frontend-1yqv.onrender.com/
+
+### Deployment Configuration
+
+Production credentials must be configured through the
+hosting provider's environment variables.
+
+Do not commit database passwords, authentication tokens,
+OAuth client secrets, or private environment files.
+
+The deployed frontend origin must be included in the
+backend's allowed CORS origins.
+
+The new listing creation implementation has been verified
+locally against live Supabase PostgreSQL.
+
+Verification of this implementation through the deployed
+application remains pending.
+
+---
+
+## Remaining Listing Features
+
+Basic LOST and FOUND listing creation is implemented and
+verified.
+
+Image upload and frontend listing creation are separate
+upcoming implementation tasks.
+
+### Image Upload and Storage
+
+- Implement image storage.
+- Associate uploaded images with listing records.
+- Validate supported image formats and file sizes.
+- Enforce authenticated listing ownership.
+- Handle failed uploads appropriately.
+- Implement secure image retrieval.
+
+### Frontend Listing Creation
+
+- Implement a reusable LOST and FOUND listing creation form.
+- Connect the form to `POST /api/v1/items`.
+- Validate required fields.
+- Display loading, success, and error states.
+- Implement image selection and preview.
+- Refresh listings after successful creation.
+- Display listing images on the homepage and item details screen.
+- Verify web and Android integration.
+
+### Related Frontend Issue
+
+Implement Lost and Found listing creation with image upload:
+
+https://github.com/438-Lost-N-found/Lost-N-Found-FrontEnd/issues/32
+
+---
+
 ## Related Project
 
 Campus Lost & Found is a CST 438 group project.
 
 Frontend repository:
+
 https://github.com/438-Lost-N-found/Lost-N-Found-FrontEnd
 
 Backend repository:
+
 https://github.com/438-Lost-N-found/Lost-N-Found-backend
 
 Lost Item Listing API issue:
+
 https://github.com/438-Lost-N-found/Lost-N-Found-backend/issues/4
